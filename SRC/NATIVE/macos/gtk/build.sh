@@ -32,7 +32,8 @@ fi
 
 # 1. The Lean side. `lake build macosGtkApp` builds it and then runs this script with LEANPDF_MACOS_LAKE_DONE=1.
 if [ "${LEANPDF_MACOS_LAKE_DONE:-0}" != 1 ]; then
-  (cd "$repo" && lake build macosGtkLib +LeanPdfViewerGtkMac:c +GuiTests.MacSmoke:c worker)
+  (cd "$repo" && lake build macosGtkLib +LeanPdfViewerGtkMac:c +GuiTests.MacSmoke:c \
+    +GuiTests.WindowTimes:c +LeanPdf.Shell.Gui.Test.Corpus:c worker)
 fi
 lib="$repo/.lake/build/lib/libleanpdfgtkmac.a"
 worker="$repo/.lake/build/bin/worker"
@@ -53,13 +54,17 @@ root() {
 }
 root "$repo/.lake/build/ir/LeanPdfViewerGtkMac.c" LeanPdfGtk
 root "$repo/.lake/build/ir/GuiTests/MacSmoke.c" LeanPdfGtkSmoke
+# In the test program only (task 30.21).
+root "$repo/.lake/build/ir/GuiTests/WindowTimes.c" WindowTimes
+root "$repo/.lake/build/ir/LeanPdf/Shell/Gui/Test/Corpus.c" Corpus
 
 # 3. Linked as SRC/NATIVE/macos/build.sh does: Lean's runtime without the libraries that nothing here uses. The
 #    linker's note for each object that Lake compiled for this machine's own macOS is only counted.
 : > "$out/link.log"
 link() {
   local bin="$1" name="$2" log="$out/obj/$2.log" newer="than being linked" n
-  if ! "${cc[@]}" "$out/obj/$name.o" "$out/obj/lgtk_appkit_lean.o" "$out/obj/lgtk_appkit.o" "$lib" "${leanlibs[@]}" \
+  shift 2
+  if ! "${cc[@]}" "$out/obj/$name.o" "$@" "$out/obj/lgtk_appkit_lean.o" "$out/obj/lgtk_appkit.o" "$lib" "${leanlibs[@]}" \
     -lobjc -framework AppKit -framework QuartzCore -framework CoreGraphics \
     -framework Foundation -framework CoreFoundation -framework IOSurface \
     -Wl,-dead_strip -o "$bin.new" 2>"$log"; then
@@ -80,7 +85,7 @@ place() { cp "$1" "$2.new"; mv -f "$2.new" "$2"; }
 app="$out/LeanPdfGtk.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 link "$app/Contents/MacOS/LeanPdfGtk" LeanPdfGtk
-link "$out/test/LeanPdfGtkSmoke" LeanPdfGtkSmoke
+link "$out/test/LeanPdfGtkSmoke" LeanPdfGtkSmoke "$out/obj/WindowTimes.o" "$out/obj/Corpus.o"
 place "$worker" "$out/test/worker"
 
 # 4. The test program's words are in the test program and not in the shipped one. Files, not pipes: `grep -q`

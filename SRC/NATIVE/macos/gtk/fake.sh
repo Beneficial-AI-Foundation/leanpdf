@@ -20,7 +20,8 @@ out="$repo/.lake/build/gtk-mac-fake"
 contents="$out/LeanPdfGtk.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Helpers"
 
-lake build macosGtkLib +LeanPdfViewerGtkMac:c +GuiTests.MacSmoke:c worker >"$out/lake.log" 2>&1 || {
+lake build macosGtkLib +LeanPdfViewerGtkMac:c +GuiTests.MacSmoke:c +GuiTests.WindowTimes:c \
+  +LeanPdf.Shell.Gui.Test.Corpus:c worker >"$out/lake.log" 2>&1 || {
   tail -n 40 "$out/lake.log" >&2
   echo "fake.sh: lake build failed" >&2
   exit 1
@@ -29,12 +30,17 @@ cc=(cc -std=c11 -O2 -Wall -Wextra -Werror -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE
   -isystem "$(lean --print-prefix)/include" -I"$toolkit/c/macos" -I"$toolkit/scripts/macos-fixtures")
 "${cc[@]}" -c "$toolkit/c/macos/lgtk_appkit_lean.c" -o "$out/bridge.o"
 "${cc[@]}" -c "$here/fake_appkit.c" -o "$out/fake.o"
+for m in GuiTests/WindowTimes LeanPdf/Shell/Gui/Test/Corpus; do
+  lake env leanc -O2 -c ".lake/build/ir/$m.c" -o "$out/$(basename "$m").o"
+done
 link() {
-  lake env leanc -O2 -Dmain=lgtk_appkit_client_main -c "$1" -o "$out/$2.o"
-  lake env leanc "$out/$2.o" "$out/bridge.o" "$out/fake.o" .lake/build/lib/libleanpdfgtkmac.a -o "$contents/MacOS/$2"
+  local c="$1" name="$2"
+  shift 2
+  lake env leanc -O2 -Dmain=lgtk_appkit_client_main -c "$c" -o "$out/$name.o"
+  lake env leanc "$out/$name.o" "$@" "$out/bridge.o" "$out/fake.o" .lake/build/lib/libleanpdfgtkmac.a -o "$contents/MacOS/$name"
 }
 link .lake/build/ir/LeanPdfViewerGtkMac.c LeanPdfGtk
-link .lake/build/ir/GuiTests/MacSmoke.c LeanPdfGtkSmoke
+link .lake/build/ir/GuiTests/MacSmoke.c LeanPdfGtkSmoke "$out/WindowTimes.o" "$out/Corpus.o"
 cp .lake/build/bin/worker "$contents/Helpers/worker"
 
 status=0

@@ -652,6 +652,9 @@ target macosGtkLib pkg : FilePath := do
       (objs.foldl (fun t o => t ++ s!"\"{o}\"\n") "")
     buildStaticLib (pkg.staticLibDir / "libleanpdfgtkmac.a") (objs.map pure)
 
+/-- The modules of a test program `root` for a window of macOS or Windows that are in neither archive (task 30.21). -/
+def smokeModules (root : Lean.Name) : Array Lean.Name := #[root, `GuiTests.WindowTimes, `LeanPdf.Shell.Gui.Test.Corpus]
+
 /-- **The lean-gtk viewer for macOS** (task 30.16a): `SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app`. Lake builds
 the library, the two programs' modules and the worker, then runs `SRC/NATIVE/macos/gtk/build.sh`, which
 compiles the AppKit shim and makes the bundle. As `macosApp`: not traced, and an error off macOS. -/
@@ -660,9 +663,11 @@ target macosGtkApp pkg : FilePath := do
     error "macosGtkApp: the AppKit shim builds on macOS only; elsewhere use `lake build viewer-gtk worker`, \
       and SRC/NATIVE/macos/gtk/fake.sh to try the program without AppKit"
   let some root ← findModule? `LeanPdfViewerGtkMac | error "module LeanPdfViewerGtkMac not found"
-  let some smoke ← findModule? `GuiTests.MacSmoke | error "module GuiTests.MacSmoke not found"
   let lib ← macosGtkLib.fetch
-  let rest := (← worker.fetch).mix ((← root.c.fetch).mix (← smoke.c.fetch))
+  let mut rest := (← worker.fetch).mix (← root.c.fetch)
+  for n in smokeModules `GuiTests.MacSmoke do
+    let some mod ← findModule? n | error s!"module {n} not found"
+    rest := rest.mix (← mod.c.fetch)
   (lib.mix rest).mapM fun _ => do
     let buildSh := pkg.dir / "SRC" / "NATIVE" / "macos" / "gtk" / "build.sh"
     proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
@@ -716,7 +721,10 @@ target windowsGtkApp pkg : FilePath := do
     error s!"windowsGtkApp: lean-gtk needs the MSYS2 CLANG64 environment, and there is no {clang}; \
       set LGTK_CLANG64 to the same folder as LEANPDF_CLANG64, and build lean-gtk's objects again"
   let some root ← findModule? `LeanPdfViewerGtkWin | error "module LeanPdfViewerGtkWin not found"
-  let some smoke ← findModule? `GuiTests.WinSmoke | error "module GuiTests.WinSmoke not found"
+  let mut smoke := #[]
+  for n in smokeModules `GuiTests.WinSmoke do
+    let some mod ← findModule? n | error s!"module {n} not found"
+    smoke := smoke.push (← mod.oNoExport.fetch)
   let lib ← windowsGtkLib.fetch
   let res ← viewerGtkResources.fetch
   let args := #["-Wl,--whole-archive", "-lleanmanifest", "-Wl,--no-whole-archive"] ++ windowsGtkLinkArgs
@@ -725,7 +733,7 @@ target windowsGtkApp pkg : FilePath := do
   -- The test program keeps its console.
   let app ← buildLeanExe (bin / "viewer-gtk-win.exe") #[← root.oNoExport.fetch, lib, res] #[] #[]
     (args ++ #["-Wl,--subsystem,windows", "-Wl,-e,mainCRTStartup"])
-  let test ← buildLeanExe (bin / "viewer-gtk-win-smoke.exe") #[← smoke.oNoExport.fetch, lib, res] #[] #[] args
+  let test ← buildLeanExe (bin / "viewer-gtk-win-smoke.exe") (smoke ++ #[lib, res]) #[] #[] args
   return (app.add test).add (← worker.fetch)
 
 /-- The platform viewer: on macOS the native app (`macosApp`; its output is the bundle's path),

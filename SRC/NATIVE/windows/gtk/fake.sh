@@ -23,7 +23,8 @@ toolkit="$repo/.lake/packages/lean-gtk"
 out="$repo/.lake/build/gtk-win-fake"
 mkdir -p "$out"
 
-lake build windowsGtkLib +LeanPdfViewerGtkWin:c +GuiTests.WinSmoke:c worker >"$out/lake.log" 2>&1 || {
+lake build windowsGtkLib +LeanPdfViewerGtkWin:c +GuiTests.WinSmoke:c +GuiTests.WindowTimes:c \
+  +LeanPdf.Shell.Gui.Test.Corpus:c worker >"$out/lake.log" 2>&1 || {
   tail -n 40 "$out/lake.log" >&2
   echo "fake.sh: lake build failed" >&2
   exit 1
@@ -32,13 +33,18 @@ cc=(cc -std=c11 -O2 -Wall -Wextra -Werror -D_DEFAULT_SOURCE
   -isystem "$(lean --print-prefix)/include" -I"$toolkit/c/win")
 "${cc[@]}" -DLGTK_WIN_NATIVE -c "$toolkit/c/win/lgtk_win_lean.c" -o "$out/bridge.o"
 "${cc[@]}" -Wno-unused-parameter -c "$here/fake_win.c" -o "$out/fake.o"
+for m in GuiTests/WindowTimes LeanPdf/Shell/Gui/Test/Corpus; do
+  lake env leanc -O2 -c ".lake/build/ir/$m.c" -o "$out/$(basename "$m").o"
+done
 link() {
-  lake env leanc -O2 -c "$1" -o "$out/$2.o"
+  local c="$1" name="$2"
+  shift 2
+  lake env leanc -O2 -c "$c" -o "$out/$name.o"
   # The bridge comes before the archive, which has its refusals for systems without Win32.
-  lake env leanc "$out/$2.o" "$out/bridge.o" "$out/fake.o" .lake/build/lib/libleanpdfgtkwin.a -o "$out/$2"
+  lake env leanc "$out/$name.o" "$@" "$out/bridge.o" "$out/fake.o" .lake/build/lib/libleanpdfgtkwin.a -o "$out/$name"
 }
 link .lake/build/ir/LeanPdfViewerGtkWin.c viewer-gtk-win
-link .lake/build/ir/GuiTests/WinSmoke.c viewer-gtk-win-smoke
+link .lake/build/ir/GuiTests/WinSmoke.c viewer-gtk-win-smoke "$out/WindowTimes.o" "$out/Corpus.o"
 cp .lake/build/bin/worker "$out/worker"
 
 status=0

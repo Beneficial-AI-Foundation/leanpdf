@@ -2,6 +2,7 @@ import LeanPdf.Shell.Gui.HostWin
 import LeanPdf.Shell.Run.DisplayWin
 import LeanPdf.Shell.Views.Raster
 import LeanGtk.Tree.BundledFonts
+import GuiTests.WindowTimes
 
 /-!
 # A run of the lean-gtk viewer in a window of Windows that plays its own input (tasks 30.17a, 30.17b)
@@ -29,6 +30,10 @@ The clipboard of the machine is overwritten.
 
 plays nothing and shows the program until its window is closed: `window.py --keys` sends it real keys. It writes down each key
 that the shim tells, and the title of the window ends with the zoom, here and in the run above.
+
+    viewer-gtk-win-smoke --scroll|--pages LOG FILE.pdf
+
+measures (`WindowTimes.lean`).
 
 It prints one line for each step and a summary, writes the last picture that was read back to
 `OUT-DIR/window.png`, and ends with 0 if every step came to its end, the program ended with 0, no command was
@@ -424,15 +429,32 @@ def run (dir : System.FilePath) (file : String) (more : List Step := []) : IO UI
   IO.println (if good then "smoke: passed" else s!"smoke: FAILED ({s.failed} steps failed, {left} not reached)")
   return if good then 0 else 1
 
+/-- `--scroll` and `--pages` (`WindowTimes.lean`). -/
+def times (scroll : Bool) (log : System.FilePath) (file : String) : IO UInt32 := do
+  let .ok fonts := LeanGtk.Driver.bundledFonts fun f => DisplayWin.font f.ctorIdx.toUInt8 | return 3
+  let base ← DisplayWin.backend
+  WindowTimes.run scroll log file base Gui.winSetup Gui.winHost fonts fun meter => fun
+    | .winNext ns => do
+      let seen : Seen := { size := (← meter.get).size }
+      let r ← WindowTimes.next meter { enter := hover seen, wheel := fun down => wheel (if down then 1 else -1) seen, close := record 4 }
+        ns.toNat fun ns => base.window (.winNext ns.toUInt64)
+      if let some r := r then
+        if word r 0 == 1 then meter.modify ({ · with size := (word r 16, word r 20, word r 32 * 100 / 96) })
+      return r
+    | .winPresent w h row rows => do
+      let _ : Unit ← base.window (.winPresent w h row rows)
+      WindowTimes.shown meter
+    | c => base.window c
+
 end GuiTests.WinSmoke
 
 /-- Entry point. It ends the process at once, as the viewer does. A run that hangs is ended after three
 minutes. -/
 def main (args : List String) : IO UInt32 := do
-  let go (act : IO UInt32) : IO UInt32 := do
+  let go (act : IO UInt32) (seconds : UInt32 := 180) : IO UInt32 := do
     let watchdog : IO Unit := do
-      IO.sleep 180000
-      IO.println "smoke: FAILED, no end after 180 s"
+      IO.sleep (seconds * 1000)
+      IO.println s!"smoke: FAILED, no end after {seconds} s"
       (← IO.getStdout).flush
       IO.Process.exit 6
     discard <| IO.asTask watchdog .dedicated
@@ -440,7 +462,9 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).flush
     IO.Process.exit code.toUInt8
   match args with
+  | ["--scroll", log, file] => go (GuiTests.WinSmoke.times true log file)
+  | ["--pages", log, file] => go (GuiTests.WinSmoke.times false log file) 900
   | ["--watch", file] => go (GuiTests.WinSmoke.watch file)
   | [dir, file] => go (GuiTests.WinSmoke.run dir file)
   | [dir, file, saved, other] => go (GuiTests.WinSmoke.run dir file (GuiTests.WinSmoke.dialogs saved other))
-  | _ => IO.eprintln "usage: viewer-gtk-win-smoke OUT-DIR FILE.pdf [SAVED.pdf OTHER.pdf]\n       viewer-gtk-win-smoke --watch FILE.pdf"; return 2
+  | _ => IO.eprintln "usage: viewer-gtk-win-smoke OUT-DIR FILE.pdf [SAVED.pdf OTHER.pdf]\n       viewer-gtk-win-smoke --watch FILE.pdf\n       viewer-gtk-win-smoke --scroll|--pages LOG FILE.pdf"; return 2

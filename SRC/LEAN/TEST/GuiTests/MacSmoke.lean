@@ -2,6 +2,7 @@ import LeanPdf.Shell.Gui.HostMac
 import LeanPdf.Shell.Run.DisplayMac
 import LeanPdf.Shell.Views.Raster
 import LeanGtk.Tree.BundledFonts
+import GuiTests.WindowTimes
 
 /-!
 # A run of the lean-gtk viewer in a macOS window that plays its own input (tasks 30.16a, 30.16b)
@@ -27,6 +28,10 @@ The clipboard of the machine is overwritten.
 It prints one line for each step and a summary, writes the last picture that was read back to
 `OUT-DIR/window.png`, and ends with 0 if every step came to its end, the program ended with 0, no command was
 refused by lean-gtk and no operation by the monitor.
+
+    LeanPdfGtkSmoke --scroll|--pages LOG FILE.pdf
+
+measures instead (`WindowTimes.lean`).
 -/
 
 namespace GuiTests.MacSmoke
@@ -389,20 +394,47 @@ def run (dir : System.FilePath) (file : String) : IO UInt32 := do
   IO.println (if good then "smoke: passed" else s!"smoke: FAILED ({s.failed} steps failed, {left} not reached)")
   return if good then 0 else 1
 
+/-- `--scroll` and `--pages` (`WindowTimes.lean`). A notch is 90 points of a trackpad, about what one is on Linux. -/
+def times (scroll : Bool) (log : System.FilePath) (file : String) : IO UInt32 := do
+  let .ok fonts := LeanGtk.Driver.bundledFonts fun f => DisplayMac.font f.ctorIdx.toUInt8 | return 3
+  let base ← DisplayMac.backend
+  let points ← IO.mkRef (0, 0)
+  WindowTimes.run scroll log file base Gui.macSetup Gui.macHost fonts fun meter => fun
+    | .macNext ms => do
+      let seen : Seen := { size := ← points.get }
+      let r ← WindowTimes.next meter { enter := enter seen, wheel := fun down => wheel (if down then 90 else -90) seen, close := record 4 }
+        (ms.toNat * 1000000) fun ns => base.window (.macNext ((ns + 999999) / 1000000).toUInt64.toUInt32)
+      if let some r := r then
+        if word r 0 == 1 then
+          points.set (word r 16, word r 20)
+          meter.modify ({ · with size := (word r 16 * word r 32 / 4096, word r 20 * word r 32 / 4096, word r 32 * 100 / 64) })
+      return r
+    | .macPresent w h pixels => do
+      let _ : Unit ← base.window (.macPresent w h pixels)
+      WindowTimes.shown meter
+    | .macSurfaceShow slot => do
+      let code : UInt32 ← base.window (.macSurfaceShow slot)
+      if code == 0 then WindowTimes.shown meter
+      return code
+    | c => base.window c
+
 end GuiTests.MacSmoke
 
 /-- Entry point. It ends the process at once, as the viewer does. A run that hangs is ended after three
 minutes. -/
 def main (args : List String) : IO UInt32 := do
-  match args with
-  | [dir, file] =>
+  let go (seconds : UInt32) (act : IO UInt32) : IO UInt32 := do
     let watchdog : IO Unit := do
-      IO.sleep 180000
-      IO.println "smoke: FAILED, no end after 180 s"
+      IO.sleep (seconds * 1000)
+      IO.println s!"smoke: FAILED, no end after {seconds} s"
       (← IO.getStdout).flush
       IO.Process.exit 6
     discard <| IO.asTask watchdog .dedicated
-    let code ← try GuiTests.MacSmoke.run dir file catch e => IO.eprintln s!"smoke: {e}"; pure 5
+    let code ← try act catch e => IO.eprintln s!"smoke: {e}"; pure 5
     (← IO.getStdout).flush
     IO.Process.exit code.toUInt8
-  | _ => IO.eprintln "usage: LeanPdfGtkSmoke OUT-DIR FILE.pdf"; return 2
+  match args with
+  | ["--scroll", log, file] => go 180 (GuiTests.MacSmoke.times true log file)
+  | ["--pages", log, file] => go 900 (GuiTests.MacSmoke.times false log file)
+  | [dir, file] => go 180 (GuiTests.MacSmoke.run dir file)
+  | _ => IO.eprintln "usage: LeanPdfGtkSmoke OUT-DIR FILE.pdf\n       LeanPdfGtkSmoke --scroll|--pages LOG FILE.pdf"; return 2

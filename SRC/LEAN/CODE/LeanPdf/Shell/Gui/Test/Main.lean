@@ -135,7 +135,7 @@ def main (args : List String) : IO UInt32 := do
   let linked := LeanGtk.Driver.bundledFonts fun f => Run.Display.font f.ctorIdx.toUInt8
   if let some log := option args "drive" then
     match linked, names with
-    | .ok fonts, [file] => return ← Corpus.run fonts file log (option args "session")
+    | .ok fonts, [file] => return ← Corpus.run (← Run.Display.backend) fonts file log (option args "session")
     | _, _ => IO.eprintln "usage: viewer-gtk-test --drive=LOG [--session=TITLE|WORD] FILE.pdf"; return 2
   for n in names do
     unless cases.any (·.named n) do

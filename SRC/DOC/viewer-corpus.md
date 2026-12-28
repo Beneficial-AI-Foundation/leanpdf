@@ -397,12 +397,16 @@ page, zoom in, close, quit. 3 / 3 pass.
   real keys is `gui.marks.highlight-note` of `SRC/TOOLS/gui-smoke.sh`.
 * Not checked here, but in the Tk sessions: a note on half of the hit, one at a point, and dragging the icons.
   `viewer-gtk-test` has them on small documents (`gui.marks.highlight-note/notes`, `gui.note.move`).
-* Not built yet: save and reopen (row 30.14). The script says so at every run; the row that builds a step adds it to
-  `Corpus.session`.
+* Saving and opening the saved copy again are steps too since 30.14. `inspect` reads the saved file: the old bytes are its
+  beginning, it opens by the strict path, and it has both marks.
 
 The whole run was repeated with these sessions on the same day (nothing else ran, load about 1.3): 81 / 81 files, 2,450 /
 2,450 pages, median 46 ms, p95 185 ms, max 1,546 ms, no hang, crash or refusal; all thresholds hold. The tables show the
 first run.
+
+On 2026-12-28 both viewers went over the same 81 files in turn, twice each, one file at a time (task 30.21). The new viewer
+had a median of 40 ms and a p95 of 239 and 241 ms; all thresholds hold for both. The comparison is in
+[viewer-baseline.md](viewer-baseline.md#the-new-viewer-beside-the-existing-ones-3021).
 
 ### Per file
 
