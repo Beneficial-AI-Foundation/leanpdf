@@ -96,30 +96,40 @@ def Part.reach (c : Part) : Nat :=
   let largest := c.places.foldl (fun n p => max n (p.w * p.h)) 1
   max 1 (min 3 ((1 <<< 25) / largest))
 
-/-- Drops the images of pages far from the view (`Part.reach`) and the tiles the view does not want. Only
+/-- Page `p` is at most `Part.reach` pages before or after those in view. -/
+def Part.near (c : Part) (p : Nat) : Bool :=
+  match c.inView.head?, c.inView.getLast? with
+  | some lo, some hi => lo ≤ p + c.reach && p ≤ hi + c.reach
+  | _, _ => false
+
+/-- **A page that was asked for in advance is still waited for** although the view does not want it any more: its image
+would be kept if it was there (`Part.prune`), and nothing in view is missing. A reader who turns back would otherwise ask
+for it again and again, and each time a slow one is given up the worker is ended (`Worker.ClientApp.Session.abortCheck`). -/
+def Part.lingers (c : Part) (p : Nat) : Bool := c.near p && c.sharp
+
+/-- Drops the images of pages far from the view (`Part.near`) and the tiles the view does not want. Only
 the turn that takes new ones calls it. -/
 def Part.prune (c : Part) (n : Nat) : Part :=
-  match c.inView.head?, c.inView.getLast? with
-  | some lo, some hi =>
+  if c.inView.isEmpty then c else
     let pages := c.wantedPages n
     let tiles := c.wantedTiles
     { c with
-      images := c.images.mapIdx fun i x =>
-        if (i + c.reach < lo || hi + c.reach < i) && !pages.contains i then none else x
+      images := c.images.mapIdx fun i x => if !c.near i && !pages.contains i then none else x
       tiles := c.tiles.filter fun (k, t, _) => tiles.contains (k.page, t) }
-  | _, _ => c
 
 /-- The requests for page images: what to drop and what to ask for. The pages in view first; the others
 wait behind the tiles, if there are any. -/
 def pageWants (s : State) (c : Part) (behind : Bool) : List Gui.Msg :=
   let inView := c.inView
   let wanted := c.wantedPages s.pages.size
-  let needed (p : Nat) : Bool := wanted.contains p && !c.pictured p && !c.failed.contains p
+  let missing (p : Nat) : Bool := !c.pictured p && !c.failed.contains p
+  let needed (p : Nat) : Bool := wanted.contains p && missing p
   let asked := s.work.pending.filterMap fun p => match p.want with
     | .page k => some (k, p.prio)
     | _ => none
   let drops := asked.filterMap fun (k, _) =>
-    if needed k.page && k == c.key s.gen k.page then none else some (.work (.drop (.page k)))
+    if missing k.page && k == c.key s.gen k.page && (wanted.contains k.page || c.lingers k.page) then none
+    else some (.work (.drop (.page k)))
   let asks := (inView ++ wanted.filter (!inView.contains ·)).filterMap fun p =>
     let k := c.key s.gen p
     let prio := if inView.contains p then 0 else if behind then 3 else 1

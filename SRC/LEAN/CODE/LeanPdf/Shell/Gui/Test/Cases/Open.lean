@@ -285,16 +285,17 @@ def hurryCase : Test Unit := do
     check "nothing is missing" (← d.state).canvas.failed.isEmpty
     check "by another worker" (n < (← d.worker).2)
 
+/-- What a page contains whose drawing takes long: half a million letters that are not painted, in the font `F`. -/
+def slowContent (i : Nat) : String :=
+  let line := s!"({"".pushn 'a' 200}) Tj T*\n"
+  s!"{square i}BT /F 1 Tf 3 Tr 1 TL 20 780 Td {String.join (List.replicate 2500 line)}ET\n"
+
 /-- **A page whose text takes long costs one worker when the reader leaves it, not one for each page after it.** The
 worker stops a request for a more urgent one after 250 ms (`Worker.ClientApp.Config.preemptMs`), so the reader stays
 longer than that on each page. -/
 def slowTextCase : Test Unit := do
-  let font := freeObject 8
-  let line := s!"({"".pushn 'a' 200}) Tj T*\n"
-  -- Half a million letters that are not painted.
-  let slow := s!"{square 0}BT /F 1 Tf 3 Tr 1 TL 20 780 Td {String.join (List.replicate 2500 line)}ET\n"
-  let extra := s!"/Resources << /Font << /F {font} 0 R >> >>"
-  let p : Paper := { sheets := { content := slow, extra } :: (List.range 7).map fun i => { content := square (i + 1) }
+  let extra := s!"/Resources << /Font << /F {freeObject 8} 0 R >> >>"
+  let p : Paper := { sheets := { content := slowContent 0, extra } :: (List.range 7).map fun i => { content := square (i + 1) }
                      objects := ["<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"] }
   -- Not `onFile`: that waits for the text, if it is asked for in time.
   match ← live (← p.save "slow-text.pdf") fun o => { o with mode := (.page, .none) } with
@@ -318,6 +319,70 @@ def slowTextCase : Test Unit := do
       check s!"{after - before} more workers for 6 pages" (after ≤ before + 1)
     catch e => fault (toString e)
     d.finish
+
+/-- The request for the image of page `p` is under way. -/
+def pageWaits (p : Nat) (s : State) : Bool :=
+  s.work.pending.any fun q => match q.want with | .page k => k.page == p | _ => false
+
+/-- **A slow page that is asked for in advance costs no worker when the reader turns back**, and is drawn once: the
+reader goes to and fro before it, and stays longer than the 250 ms after which a worker may be stopped. -/
+def slowAheadCase : Test Unit := do
+  let extra := s!"/Resources << /Font << /F {freeObject 5} 0 R >> >>"
+  let p : Paper := { sheets := (List.range 5).map fun i => if i == 2 then { content := slowContent i, extra } else { content := square i }
+                     objects := ["<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"] }
+  match ← live (← p.save "slow-page.pdf") fun o => { o with mode := (.page, .none) } with
+  | .error code => fault s!"exit code {code}"
+  | .ok d =>
+    try
+      let stays : Test Unit := do
+        let start ← IO.monoMsNow
+        while (← IO.monoMsNow) - start < 350 do d.elapse 5
+      d.until' "the first pages are there" fun s => s.canvas.pictured 0 && s.canvas.pictured 1
+      let (_, before) ← d.worker
+      for i in [:5] do
+        d.menu 3 "Next page"
+        stays
+        if i == 0 && !pageWaits 2 (← d.state) then fault "the third page is not slow enough for this case"
+        d.menu 3 "Previous page"
+        stays
+      let (_, after) ← d.worker
+      check s!"{after - before} more workers for a page that nobody has seen" (after == before)
+      d.menu 3 "Next page"; d.menu 3 "Next page"
+      d.until' "the third page is there" fun s => s.canvas.page == 2 && s.canvas.sharp
+      d.showsPage 2
+      same "still the same worker" (← d.worker).2 before
+    catch e => fault (toString e)
+    d.finish
+
+/-- **What is asked for in advance stays asked for while the reader is near and sees everything**: turning back does not
+give it up. It is given up for a page in view that is missing. -/
+def aheadCase : Test Unit := do
+  let answer := plain (facts 30)
+  let slow (from' : Nat) : Worker.Protocol.Request → Option Answer := fun
+    | .render p z r oc => if from' ≤ p then none else answer (.render p z r oc)
+    | r => answer r
+  scripted (slow 2) fun d script => do
+    d.calm
+    let pages (rs : List Worker.Protocol.Request) : List Nat := rs.filterMap fun | .render p .. => some p | _ => none
+    let awaited : Test (List Nat) := return pages ((← script.asked.get).map (·.2.1))
+    let count : Test Nat := return ((pages (← script.all.get).toList).filter (· == 2)).length
+    d.menu 2 "Page Scrolling"; d.menu 3 "Next page"; d.elapse 40
+    let before ← count
+    same "the page after the one in view is asked for" (← awaited) [2]
+    for _ in [:5] do
+      d.menu 3 "Previous page"; d.elapse 40
+      same "the reader turns back: it is still waited for" (← awaited) [2]
+      d.menu 3 "Next page"; d.elapse 40
+    same "it is not asked for again" (← count) before
+    script.answer.set (slow 3)
+    d.elapse 100
+    d.menu 3 "Next page"; d.elapse 40
+    d.isOn "Next page" 2; d.showsPage 2
+    same "its picture was kept" (← count) before
+    -- Far away, where the page in view is missing, nobody waits for it.
+    same "the next one is asked for" (← awaited) [3]
+    d.key .end; d.elapse 40
+    check s!"for a page in view it is given up: {← awaited}" (!(← awaited).contains 3 && (← awaited).contains 29)
 
 /-- Late answers, answers for what nobody wants any more, a window that never waits. -/
 def asyncCase : Test Unit := do
@@ -460,6 +525,9 @@ def openCases : List Case := (List.range 4).map (fun i =>
     run := hurryCase },
   { name := "gui.work.hurry/text", needs := .worker, what := "a slow text costs one worker, not one for each page after it"
     run := slowTextCase },
+  { name := "gui.work.hurry/ahead", needs := .worker, what := "a slow page asked for in advance costs no worker when the reader turns back"
+    run := slowAheadCase },
+  { name := "gui.work.ahead", what := "and stays asked for, unless a page in view is missing", run := aheadCase },
   { name := "gui.work.starts", needs := .worker, what := "a worker that dies at once is replaced twice, on Windows not", run := startsCase },
   { name := "gui.session.m9", needs := .papers, what := "a paper: layouts, zoom, outline, back", run := paperCase }]
 
