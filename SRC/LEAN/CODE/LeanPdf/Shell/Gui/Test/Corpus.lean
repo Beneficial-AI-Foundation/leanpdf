@@ -1,5 +1,5 @@
 import LeanPdf.Shell.Gui.Main
-import LeanPdf.Shell.Run.Display
+import LeanPdf.Shell.Run
 
 /-!
 # A run through a whole document on a real display (tasks 30.15, 30.14b)
@@ -301,12 +301,17 @@ def watch (base : Run.Backend) (seen : IO.Ref Watch) (ctx : IO.Ref (Option Run.C
       seen.modify ({ · with woke })
       return r }
 
-/-- **Runs the viewer on `file` on the display** and writes the log. -/
-def run (fonts : LeanGtk.LayoutFonts .default) (file : String) (log : System.FilePath) (title : Option String) :
+/-- The last lines of a log. The memory is in KiB, the time in ns. -/
+def ending (longest long viewer worker refused : Nat) (code : UInt32) : List String :=
+  [s!"turn\t{ms longest}", s!"long\t{long}", s!"memory\t{viewer}\t{worker}", s!"refused\t{refused}", s!"code\t{code}"]
+
+/-- **Runs the viewer on `file` on the display** of `base` and writes the log. (`GuiTests/WindowTimes.lean` does the same in the
+windows of macOS and Windows, and must not import the X11 display.) -/
+def run (base : Run.Backend) (fonts : LeanGtk.LayoutFonts .default) (file : String) (log : System.FilePath) (title : Option String) :
     IO UInt32 := do
   let seen ← IO.mkRef {}
   let self ← IO.mkRef none
-  let ctx ← Run.Ctx.new (watch (← Run.Display.backend) seen self) { args := [file], toolkit := .leanGtk }
+  let ctx ← Run.Ctx.new (watch base seen self) { args := [file], toolkit := .leanGtk }
   self.set (some ctx)
   let trace ← IO.mkRef { since := ← IO.monoNanosNow, steps := (title.map session).getD [] }
   let code ← ctx.run do
@@ -316,8 +321,7 @@ def run (fonts : LeanGtk.LayoutFonts .default) (file : String) (log : System.Fil
       r.show fonts (answered r.session trace title.isSome) (driven (program { r.opts with fonts := some fonts } r.first))
   let s ← seen.get
   let refused := (← ctx.state.get).live.mon.refusals
-  let lines := (← trace.get).lines.reverse ++ [s!"turn\t{ms s.longest}", s!"long\t{s.long}",
-    s!"memory\t{← peak "self"}\t{s.worker}", s!"refused\t{refused}", s!"code\t{code}"]
+  let lines := (← trace.get).lines.reverse ++ ending s.longest s.long (← peak "self") s.worker refused code
   IO.FS.writeFile log ("\n".intercalate lines ++ "\n")
   return code
 
