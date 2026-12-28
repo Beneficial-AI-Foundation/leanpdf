@@ -544,7 +544,7 @@ down and 15 up, on `1706` ("pages asked": 1,150 notches down through `2303`), fi
 | 800 %, tiles | 1 | 8.2 / 8.2 / 7.9 / 8.0 / 8.4 | 11.4 / 11.5 / 9.5 / 9.7 / 11.3 | 30 | 14.1 / 14.2 / 13.1 / 13.1 / 13.5 | 236, 165 | 16.7: **met** |
 | 800 %, tiles | 2 | 31.6 / 32.9 / 30.9 / 30.8 / 32.0 | 34.0 / 39.6 / 33.1 / 32.7 / 36.0 | 60 | 33.3 / 38.9 / 32.6 / 32.1 / 35.3 | 508, 161 | 33: **missed** in 4 of 5 |
 
-Selection and marks at 800 % and scale 2 were over the gate before (34.2 and 64.2, sections above) and were not measured again.
+Selection and marks at 800 % and scale 2 were over the gate before (34.2 and 64.2, sections above); measured again in the last section: they still are.
 
 **A mixed session**, the scenario of `interleave.sh` with real keys and pointer (`SRC/TOOLS/viewer-memory.py --interleave`), `1706`, three runs each: zoom, search,
 thumbnails and page changes that overlap, then 600 and 800 %.
@@ -714,5 +714,17 @@ Milliseconds, one number for each run; no monitor refusals.
 | 800 % | 2 | old | 31.0 / 31.3 / 31.6 / 31.3 / 30.9 | 33.0 / 33.8 / 37.7 / 33.7 / 32.8 | 33.7 | 69 | 33: missed |
 | 800 % | 2 | new | 26.0 / 26.3 / 26.2 / 26.6 / 26.0 | 27.8 / 28.6 / 27.9 / 28.3 / 27.8 | 27.9 | 58 | 33: **met** in 5 of 5 |
 
-Selection and marks at 800 % and scale 2 were not measured again. A letter typed into a note of 20,000 characters, the most a note can grow to, takes
+**A page all selected, and marks, at 800 % and scale 2** (commit `cbd7ca7b`, the same way, tool bar, status line and side bar shown, three runs each; ms):
+
+| What is shown | Median | p95 | Longest | Gate 33 |
+|---|---|---|---|---|
+| The whole page selected | 41.2 / 41.4 / 41.4 | 44.4 / 44.6 / 44.9 | 78 | **missed** |
+| 100 highlights and 30 notes on the page | 47.3 / 52.5 / 49.4 | 56.8 / 58.2 / 58.1 | 68 | **missed** |
+
+So the gate holds for scrolling a document at every zoom measured, but not when a selection or highlights cover most of the window at 800 % on a screen of
+scale 2: about 20 to 24 pictures a second there. The pixels under them are painted twice (needs N12 and N14 of `lean-gtk-requirements.md`). At page fit both
+are within it (tables above). The longest "input to frame" of these runs, about 3 s, is no delay: a press of + at the
+largest zoom draws nothing, and its time runs until the first notch.
+
+A letter typed into a note of 20,000 characters, the most a note can grow to, takes
 0.7 s of processor time in a real window.
