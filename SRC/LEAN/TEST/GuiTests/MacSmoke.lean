@@ -66,6 +66,8 @@ structure Seen where
   full : Array Bool := #[]
   /-- Names for VoiceOver in the largest tree. -/
   names : Nat := 0
+  /-- The status line with the page and the zoom, as VoiceOver is given it ("…, 125% (fixed), …"). -/
+  status : String := ""
   /-- Shapes of the pointer that were asked for. -/
   shapes : Array Nat := #[]
 
@@ -110,8 +112,9 @@ structure Step where
   done : Seen → Seen → Bool
   /-- The system may refuse it: then it is told, and is no failure. -/
   mayMiss : Bool := false
-  /-- How often it is played again when nothing came of it, as a user would do. lean-gtk drops a choice in the menu bar
-  when a frame has given the menus a new revision meanwhile (lean-gtk #54, row 30.46). Each time is told. -/
+  /-- How often it is played again when nothing came of it, as a user would do: the status line, and so the zoom, is still
+  the same. lean-gtk drops a choice in the menu bar when a frame has given the menus a new revision meanwhile (lean-gtk #54,
+  row 30.46). Each time is told. A zoom whose picture does not come is a fault of ours, and is not played again. -/
   again : Nat := 0
 
 /-- The row of the menus whose title begins like this, chosen with the mouse; nothing if there is none that can be
@@ -224,14 +227,15 @@ def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × 
       if step.done s.before s.seen then
         (none, some s!"ok      {step.name} ({time} ms, frame {s.seen.frames})",
           { s with steps := more, since := now, played := false, repeated := 0 })
-      else if s.repeated < step.again && now > s.since + (s.repeated + 1) * retry && now ≥ s.seen.last + rest then
+      else if s.repeated < step.again && s.seen.status == s.before.status && now > s.since + (s.repeated + 1) * retry && now ≥ s.seen.last + rest then
         let records := step.play s.seen
         (records.head?, some s!"LOST    {step.name}: nothing after {time} ms (menus {s.before.menus.1} to \
           {s.seen.menus.1}); played again", { s with queue := records.drop 1, repeated := s.repeated + 1 })
       else if now > s.since + patience then
         (none, some s!"{if step.mayMiss then "NOT SEEN" else "FAILED "} {step.name}: not seen within {time} ms \
           (frames {s.before.frames} to {s.seen.frames}, menus {s.before.menus.1} to {s.seen.menus.1}, \
-          {(step.play s.before).length} records)",
+          {(step.play s.before).length} records, \
+          status before \"{s.before.status}\", now \"{s.seen.status}\")",
           { s with steps := more, since := now, played := false, repeated := 0, failed := s.failed + if step.mayMiss then 0 else 1 })
       else (none, none, s)
 
@@ -318,7 +322,8 @@ def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c
     if revision != 0 then see script fun s => { s with menus := (revision, rows.flatMap (·.2)) }
   | .macAccessibility revision rows => do
     let _ : Unit ← base.window (.macAccessibility revision rows)
-    see script fun s => { s with names := max s.names rows.size }
+    let status := rows.findSome? fun (_, a, b) => [a, b].find? fun t => (t.splitOn "% (").length > 1
+    see script fun s => { s with names := max s.names rows.size, status := status.getD s.status }
   | .macPointer shape => do
     let _ : Unit ← base.window (.macPointer shape)
     see script fun s => { s with shapes := s.shapes.push shape.toNat }

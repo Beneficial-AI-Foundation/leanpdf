@@ -45,7 +45,7 @@ cp .lake/build/bin/worker "$contents/Helpers/worker"
 
 status=0
 echo "== LeanPdfGtkSmoke $file"
-"$contents/MacOS/LeanPdfGtkSmoke" "$out/smoke" "$file" || { echo "fake.sh: the smoke ended with $?" >&2; status=1; }
+FAKE_WATCH="% (" "$contents/MacOS/LeanPdfGtkSmoke" "$out/smoke" "$file" || { echo "fake.sh: the smoke ended with $?" >&2; status=1; }
 
 # try NAME PLAY FILE-OR-EMPTY TEXT...: runs the viewer with these steps. Each text must be in its output, in this order;
 # one that begins with ! must not be there at all.
