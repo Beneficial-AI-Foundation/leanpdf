@@ -13,6 +13,7 @@ A formally verified, read-only PDF viewer in Lean 4. The design document is
 | Tests | `lake exe tests` |
 | Fuzz smoke run | `lake exe fuzz` (arguments defined by task 0.6; see `SRC/TOOLS/fuzz.sh` once it exists) |
 | Build the viewer on lean-gtk and its tests | `lake build viewer-gtk viewer-gtk-test GuiTests worker` (no default targets; the lean-gtk modules that specs and proofs need are part of `lake build`) |
+| Sessions of the viewer on lean-gtk | `.lake/build/bin/viewer-gtk-test` (no display; `--list`, `--jobs=N`, names); with a display: `SRC/TOOLS/gui-smoke.sh` |
 | Guard: proof hygiene | `SRC/TOOLS/check-hygiene.sh` (after `lake build`; its head says what it builds itself) |
 | Single-file check | `lake env lean <path/to/File.lean>` (e.g. `lake env lean SRC/LEAN/CODE/LeanPdf/Core/Lex.lean`, `lake env lean SRC/LEAN/PROOFS/LeanPdfProof/Spec/Lex.lean`) |
 

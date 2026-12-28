@@ -26,9 +26,10 @@ Run
 
 What differs from LeanPdf.app, in short
   * The bars and buttons are lean-gtk's, not those of macOS.
-  * Text in a field or a note cannot be cut or copied.
+  * Text in fields and notes: copy, cut and paste with Cmd+C, Cmd+X and Cmd+V only, not from a menu.
   * No list of recent documents, no Window menu, no cut and paste of marks.
-  * New marks carry no date.
+  * A mark saved into a PDF carries the date and time of saving, in UTC; an exported one (XFDF)
+    carries none.
   The whole list: SRC/DOC/viewer-gtk-differences.md in the source.
   Please report what goes wrong at https://github.com/Beneficial-AI-Foundation/leanpdf/issues and
   say that it is the lean-gtk preview.

@@ -26,9 +26,10 @@
 #               elaborated constants, so macro output is seen; it needs built .oleans) and its
 #               planted fixtures (SRC/TOOLS/test-hygiene.sh). It always runs on the repository.
 #               Includes the reach scan (task 29.13, `envscan.lean --reach`): the release Tk viewer and
-#               the macOS C API reach no PDF parser, interpreter, renderer, writer or image decoder. It
-#               builds the .oleans of LeanPdfViewer and LeanPdfFfi (Lean code only: no Tk, no macOS).
-# --reach-only  the reach scan and nothing else.
+#               the macOS C API reach no PDF parser, interpreter, renderer, writer or image decoder, and nor
+#               do the three preview viewers on lean-gtk (task 30.58). It
+#               builds the .oleans of LeanPdfViewer, LeanPdfFfi and the previews' roots (Lean code only: no Tk, no macOS).
+# --reach-only  the reach scan and nothing else; with --binary only of the released programs.
 # --binary GROUP=FILE  the reach scan also checks a linked program (GROUP: viewer or macos-ffi) by its
 #               symbol table, e.g. macos-ffi=SRC/NATIVE/macos/build/leanpdf-mac after build.sh.
 # Capscan includes dependency code, treating pure @[extern]s as primitives and initialisers as roots.
@@ -73,7 +74,19 @@ reach_scan() {
     echo "reach: building LeanPdfViewer or LeanPdfFfi failed" >&2
     return 1
   fi
-  lake env lean --run SRC/LEAN/TOOLS/envscan.lean --reach ${binaries[@]+"${binaries[@]}"}
+  lake env lean --run SRC/LEAN/TOOLS/envscan.lean --reach ${binaries[@]+"${binaries[@]}"} || return 1
+  [ ${#binaries[@]} -eq 0 ] || return 0
+  # The preview viewers (task 30.58), each in a process of its own: each has a `main`.
+  if ! out="$(lake build +LeanPdfViewerGtk +LeanPdfViewerGtkMac +LeanPdfViewerGtkWin 2>&1)"; then
+    printf '%s\n' "$out" >&2
+    echo "reach: building the lean-gtk viewers' modules failed" >&2
+    return 1
+  fi
+  local n rc=0
+  for n in viewer-gtk viewer-gtk-mac viewer-gtk-win; do
+    lake env lean --run SRC/LEAN/TOOLS/envscan.lean --reach --gtk "$n" || rc=1
+  done
+  return $rc
 }
 if [ "$reachonly" = 1 ]; then
   cd "$repo"

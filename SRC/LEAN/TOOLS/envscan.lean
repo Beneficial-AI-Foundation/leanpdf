@@ -390,6 +390,7 @@ def strictMain (mods : List String) : IO UInt32 := do
 # The reach scan (`--reach`; task 29.13, Plan.md §6 Phase 12, ledger Decision D31 (5))
 
     lake env lean --run SRC/LEAN/TOOLS/envscan.lean --reach                      # the release GUIs
+    lake env lean --run SRC/LEAN/TOOLS/envscan.lean --reach --gtk viewer-gtk     # a preview viewer on lean-gtk
     lake env lean --run SRC/LEAN/TOOLS/envscan.lean --reach --exe NAME=MODULE    # another program
 
 **What it shows.** The process with the window never works on the document: from the code of the
@@ -398,7 +399,8 @@ the call graph leads to a PDF parser, interpreter, renderer, writer or image dec
 Only the confined worker has them.
 
 **Roots.** `viewer`: the `main` of `SRC/LEAN/APPS/LeanPdfViewer.lean`. `macos-ffi`: the C API's
-modules (`ffiModules`, read from `lakefile.lean`). Both: every `@[export]` of a project or
+modules (`ffiModules`, read from `lakefile.lean`). `viewer-gtk`, `viewer-gtk-mac` and `viewer-gtk-win` (`gtkViewers`, task
+30.58): the `main`s of the preview on Linux, macOS and Windows, one in each run, because each has a `main`. All: every `@[export]` of a project or
 dependency module they import (C can call it), every initialiser (`initialize`, `builtin_initialize`,
 `@[init]`) and every constant that uses `unsafeIO`, `unsafeEIO` or `unsafeBaseIO`. Left out: the
 exports of `testOnlyExports`, see there.
@@ -534,6 +536,19 @@ def mustCover : List Name := [
   `LeanPdf.Shell.App.Save.build, `LeanPdf.Shell.App.Save.preview,
   `LeanPdf.Shell.App.Fallback.InProcess.ops]
 
+/-- A program to scan. -/
+structure Group where
+  /-- Its name. -/
+  name : String
+  /-- Its root modules. -/
+  modules : List Name
+  /-- Named roots, beside exports and initialisers. -/
+  roots : List Name
+
+/-- **The preview viewers on lean-gtk** (task 30.58): the same program, with a root for each system. -/
+def gtkViewers : List Group := [⟨"viewer-gtk", [`LeanPdfViewerGtk], [`main]⟩,
+  ⟨"viewer-gtk-mac", [`LeanPdfViewerGtkMac], [`main]⟩, ⟨"viewer-gtk-win", [`LeanPdfViewerGtkWin], [`main]⟩]
+
 /-- A target that the roots of `groups` do reach, and why that is accepted. -/
 structure Allowed where
   /-- The groups whose roots reach it. In each of them it must be reached, else it is stale. -/
@@ -548,14 +563,19 @@ def fontReason : String :=
   "parses the system's font files, and those in LEANPDF_FONT_DIR, not a font of the PDF: with \
    LEANPDF_SUBST_FONTS=report the viewer prints which of them it can use"
 
-/-- **The exceptions** (ledger Decisions, task 29.13). -/
+/-- The viewers with a window that are written in Lean. -/
+def windowed : List String := "viewer" :: gtkViewers.map (·.name)
+
+/-- **The exceptions** (ledger Decisions, task 29.13; for the lean-gtk viewers 30.58). -/
 def exceptions : List Allowed := [
-  { groups := ["viewer", "macos-ffi"], pat := .module `LeanPdf.Shell.App.Xfdf
+  { groups := "macos-ffi" :: windowed, pat := .module `LeanPdf.Shell.App.Xfdf
     reason := "reads and writes XFDF files, which the user picks for import and export, under Xfdf.Limits; \
       no PDF" },
-  { groups := ["viewer"], pat := .module `LeanPdf.Core.Font.TrueType, reason := fontReason },
-  { groups := ["viewer"], pat := .module `LeanPdf.Core.Font.CFF, reason := fontReason },
-  { groups := ["viewer"], pat := .module `LeanPdf.Core.Font.Type1, reason := fontReason }]
+  { groups := windowed, pat := .module `LeanPdf.Core.Font.TrueType, reason := fontReason },
+  { groups := windowed, pat := .module `LeanPdf.Core.Font.CFF, reason := fontReason },
+  { groups := windowed, pat := .module `LeanPdf.Core.Font.Type1, reason := fontReason },
+  { groups := gtkViewers.map (·.name), pat := .module `LeanGtk
+    reason := "the toolkit that draws the window. It imports nothing of ours, so it has no PDF code; the walk goes on through it" }]
 
 /-- **Exports that only tests call**: constant, C symbol, caller. They are compiled into
 `libleanpdfffi.a`, so C code could call them, and they do reach targets. They are left out of the
@@ -565,15 +585,6 @@ that does not exist or reaches no target any more is stale. -/
 def testOnlyExports : List (Name × String × String) := [
   (`LeanPdf.Shell.Ffi.V2.testRender, "leanpdf_lean_doc_test_render", "core_test.c"),
   (`LeanPdf.Shell.FfiMarks.testSave, "leanpdf_marks_lean_test_save", "marks_test.c")]
-
-/-- A program to scan. -/
-structure Group where
-  /-- Its name. -/
-  name : String
-  /-- Its root modules. -/
-  modules : List Name
-  /-- Named roots, beside exports and initialisers. -/
-  roots : List Name
 
 /-- Constants that run IO inside a pure term. -/
 def unsafeIO : List Name := [`unsafeIO, `unsafeEIO, `unsafeBaseIO]
@@ -754,6 +765,8 @@ structure Opts where
   exes : List Group := []
   /-- Modules allowed with `--allow MODULE`, for every `--exe` program (the self-test). -/
   allow : List Name := []
+  /-- The preview viewer of `gtkViewers` that is scanned instead (`--gtk NAME`), with its `exceptions`. -/
+  gtk : Option Group := none
   /-- Shipped binaries, `--binary GROUP=FILE`. -/
   binaries : List (String × String) := []
 
@@ -763,6 +776,9 @@ def parseArgs : List String → Opts → Except String Opts
   | "--exe" :: a :: r, o => match a.splitOn "=" with
     | [n, m] => parseArgs r { o with exes := o.exes ++ [⟨n, [m.toName], [`main]⟩] }
     | _ => .error s!"--exe expects NAME=MODULE, got {a}"
+  | "--gtk" :: a :: r, o => match gtkViewers.find? (·.name == a) with
+    | some g => parseArgs r { o with gtk := some g }
+    | none => .error s!"--gtk expects one of {gtkViewers.map (·.name)}, got {a}"
   | "--allow" :: a :: r, o => parseArgs r { o with allow := o.allow ++ [a.toName] }
   | "--binary" :: a :: r, o => match a.splitOn "=" with
     | [n, f] => parseArgs r { o with binaries := o.binaries ++ [(n, f)] }
@@ -780,11 +796,11 @@ def run (args : List String) : IO UInt32 := do
   let o ← match parseArgs args {} with
     | .ok o => pure o
     | .error e => do IO.eprintln s!"reach: {e}"; return 2
-  let release := o.exes.isEmpty
+  let release := o.exes.isEmpty && o.gtk.isNone
   let groups ← if release then
       pure [⟨"viewer", [`LeanPdfViewer], [`main]⟩, ⟨"macos-ffi", ← ffiModules, []⟩]
-    else pure o.exes
-  let exceptions := if release then exceptions else
+    else pure (o.gtk.toList ++ o.exes)
+  let exceptions := if o.exes.isEmpty then exceptions else
     o.allow.map fun m => ⟨o.exes.map (·.name), .module m, "--allow"⟩
   let extra := match (← IO.getEnv "ENVSCAN_LIB") with
     | some d => [System.FilePath.mk d]
@@ -794,7 +810,7 @@ def run (args : List String) : IO UInt32 := do
   let env ← try importModules imports {} 0
     catch e =>
       IO.eprintln s!"reach: cannot import the programs' modules ({e}); \
-        run `lake build +LeanPdfViewer LeanPdfFfi` first"
+        run `lake build +LeanPdfViewer LeanPdfFfi` first, for --gtk the root of that viewer"
       return 2
   let deps := groups.foldl (fun d g => g.modules.foldl (·.erase ·) d) (← depModules env)
   let ours (m : Name) : Bool := deps.contains m || projectPrefixes.any (·.isPrefixOf m) ||

@@ -35,8 +35,8 @@ to the code the core reaches in both pinned pure Lean decoders, `jpeg2000` and `
 ## What is verified, at a glance
 
 The **50 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (25), Stability (5) and
-Correctness (20). Five of them are about the additional viewer on lean-gtk, which is a preview and in no
-release yet. Each row names the Lean statement and explains where the guarantee applies. The diagram groups related results by the component they describe.
+Correctness (20). Six of them are only about the [additional viewer on lean-gtk](#preview-a-second-viewer-on-lean-gtk), which is a
+preview and in no release yet. Each row names the Lean statement and explains where the guarantee applies. The diagram groups related results by the component they describe.
 
 ```mermaid
 flowchart TB
@@ -310,10 +310,19 @@ The viewer warns about this at startup. The rest of the confinement holds (measu
 ARM64). How the worker is confined on Windows, and what that does not cover:
 [SRC/DOC/safety.md](SRC/DOC/safety.md#windows-confinement).
 
-A **preview** of a second viewer, whose window is drawn by
-[lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk) instead of Tcl/Tk or AppKit, can be packed for
-the same three systems (`LeanPDF-gtk-…`). It installs beside LeanPDF and replaces nothing; no release has it yet
-([SRC/DOC/release.md](SRC/DOC/release.md#the-preview-bundles-lean-gtk)).
+### Preview: a second viewer on lean-gtk
+
+This repository also has a **preview** of a second viewer, for Linux, macOS and Windows. Its window is drawn by
+[lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk), a toolkit written in Lean, instead of Tcl/Tk or AppKit. The core and
+the confined worker are the same. It installs beside LeanPDF and replaces nothing: use the viewers above for work. No release has it yet. To
+try it, build it (Linux with X11 or XWayland; no Tcl/Tk needed):
+
+```sh
+lake build viewer-gtk worker
+.lake/build/bin/viewer-gtk FILE.pdf
+```
+
+[SRC/DOC/viewer-gtk.md](SRC/DOC/viewer-gtk.md) has the steps for macOS and Windows, what is proved about it, and what it lacks.
 
 ## Requirements
 
@@ -426,10 +435,11 @@ limits.
 | `SRC/LEAN/CODE/LeanPdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
 | `SRC/LEAN/CODE/LeanPdf/Api.lean` | The library API (`leanpdf-core`) |
 | `SRC/LEAN/CODE/LeanPdf/Quarantine/` | JPEG and CCITT fax decoders and adapters for the pinned `jpeg2000` and `jbig2` packages |
-| `SRC/LEAN/CODE/LeanPdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
+| `SRC/LEAN/CODE/LeanPdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the preview viewer on lean-gtk (`Gui/`), the sandboxed document worker, the C API exports |
 | `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `LeanPdf` library so that VeriLib's probe-lean accepts the layout |
-| `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests |
-| `SRC/NATIVE/c/` | Small C shims (Tk, worker sandbox) |
+| `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests; `gtk/` builds the preview for macOS |
+| `SRC/NATIVE/windows/` | Scripts and stand-ins to try the preview on Windows |
+| `SRC/NATIVE/c/` | Small C shims (Tk, worker sandbox, files of the preview viewer) |
 | `SRC/LEAN/TEST/Tests/` | Unit and property suites, the fuzz driver |
 | `SRC/LEAN/TOOLS/` | The Lean guards (axiom audit, environment and capability scans), benchmarks, their fixtures |
 | `SRC/LEAN/EXAMPLES/` | Example client of the library API |
@@ -442,7 +452,7 @@ limits.
 
 * [SRC/DOC/Plan.md](SRC/DOC/Plan.md) — vision, architecture, properties, roadmap
 * [SRC/DOC/safety.md](SRC/DOC/safety.md) — threat model and what the proofs do and do not cover
-* [SRC/DOC/viewer.md](SRC/DOC/viewer.md), [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), [SRC/DOC/macos-design.md](SRC/DOC/macos-design.md) — the viewers
+* [SRC/DOC/viewer.md](SRC/DOC/viewer.md), [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), [SRC/DOC/macos-design.md](SRC/DOC/macos-design.md) — the viewers; [SRC/DOC/viewer-gtk.md](SRC/DOC/viewer-gtk.md) — the preview on lean-gtk
 * [SRC/DOC/comparison.md](SRC/DOC/comparison.md), [SRC/DOC/safedocs-comparison.md](SRC/DOC/safedocs-comparison.md) — comparison with other projects
 * [SRC/DOC/release.md](SRC/DOC/release.md) — Linux releases built, certified and signed by VeriLib
 * [SRC/DOC/proof-patterns.md](SRC/DOC/proof-patterns.md) — reusable proof techniques

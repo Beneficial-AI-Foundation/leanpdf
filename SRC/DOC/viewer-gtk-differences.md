@@ -1,23 +1,23 @@
 # What `viewer-gtk` has, has differently, or lacks
 
-Ledger task 30.4, Phase 30 of [progress.md](../../progress.md), Decision D30 (7). Written 2026-12-26.
+Ledger task 30.4, Phase 30 of [progress.md](../../progress.md), Decision D30 (7). Written 2026-12-26 as a plan; brought to what is
+built on 2026-12-28 (30.25).
 
-This account compares the planned viewer `viewer-gtk` with the two viewers that ship: the Tk viewer (Linux,
+This account compares the preview viewer [`viewer-gtk`](viewer-gtk.md) with the two viewers that ship: the Tk viewer (Linux,
 Windows; [viewer.md](viewer.md)) and the Swift app (macOS; [macos-design.md](macos-design.md)). Both keep
 shipping. Nothing here is taken away from anyone.
 
-**`viewer-gtk` does not exist yet. Its column is a plan, not a fact.** It was written by reading the ledger, the
-[design note](gtk-shell-design.md), the [requirements](lean-gtk-requirements.md) and the sources. Nothing was
-run for it. Row 30.15 turns the test cases into facts, 30.18 the text and input rows, and 30.25 makes the whole
-document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows they change.
+**`viewer-gtk` exists, as a preview in no release.** Its column says what is built. The tasks that built a part updated its rows. 30.25 checked the
+cells that still said *planned* against the sources and the names of the test cases, and ran nothing.
 
 **How to read it**
 
-* **New viewer**: *planned* (it will do the same), *planned, differently* (it will do it another way; the cell says
-  how) or *will lack*. A cell without a platform is about all three.
+* **New viewer**: *built* or *yes* (it does the same), *differently* (it does it another way; the cell says
+  how), *lacks* or *will lack*. *Built on Linux* means that it was seen or tested there; the program is the same on macOS and Windows,
+  where CI runs the headless cases (**H** and **W** in Part 2) too. A cell without a platform is about all three.
 * **Row or need**: `30.x` is the ledger row that builds it. `G…` and `N…` are in the requirements document. `P0` is the
   ledger's list of the human's choices. **gap n** means that neither a row nor a requirement covers it (§1.14).
-* *Met since 2026-12-26*: on lean-gtk's main since its PR #38. The pin `55d37cb` is older and has to move first.
+* *Met since 2026-12-26*: in lean-gtk since its PR #38, and in the commit that we pin.
 * **New test case**: names are defined in Part 2. "—" means none.
 * **macOS since 30.16a**: the viewer is built as `LeanPdfGtk.app`. 30.16a ran in real windows on the CI's macOS 26. What a cell calls
   *built for macOS (30.16b)* was run on Linux only, with a stand-in for AppKit (`SRC/NATIVE/macos/gtk/fake.sh`). §1.17 lists it.
@@ -44,9 +44,9 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Recent documents | no | system list (Dock menu) | will lack | **gap 7** | — |
 | Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | built on Linux: asks about unsaved marks; on macOS as in Tk, since the window is the only one | 30.14a | `gui.window.close` |
 | Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; also while a file is read that never ends (a pipe, a network folder), where the Tk window stands still; built for macOS (30.16b): in the application menu, with the same question | 30.14a, 30.35, 30.42, G4g | `gui.window.close` |
-| Repaired and encrypted (empty password) files open | yes | yes | planned | 30.14 | `gui.warn.flags` |
+| Repaired and encrypted (empty password) files open | yes | yes | built | 30.14 | `gui.warn.flags` |
 | Opening never stalls the window; 20 s limit; a newer open replaces an older one | yes; the window is empty meanwhile | yes; the old document stays meanwhile | as Tk. The file of the command line: built on Linux; Close ends an open under way. A second file: built on Linux | 30.14b | `gui.open.stall` |
-| Without the worker program nothing opens, with a message | yes | yes | planned | 30.14 | `gui.work.none` |
+| Without the worker program nothing opens, with a message | yes | yes | built, differently: no window opens, and the program ends with exit code 1 | 30.14 | `gui.work.none` |
 | Several documents or tabs | no | no | no | not planned (issue #13) | — |
 | Printing | no | no | no | out of scope | — |
 
@@ -76,18 +76,18 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Odd Spreads, `Cmd.spreadOdd` | same | same | built on Linux | 30.11, 30.13 | `gui.view.modes` |
 | Even Spreads, `Cmd.spreadEven` | same | same | built on Linux | 30.11, 30.13 | `gui.view.modes` |
 | Wheel turns the page after a push past the edge and flows on | yes | yes | built on Linux | 30.11 | `gui.view.wheel` |
-| Trackpad scrolls by fine distances | yes | yes | macOS and Windows planned; Linux differently: steps of 48 units, animated | 30.11, G5b | `gui.view.wheel` |
-| Diagonal scrolling | yes | yes | macOS and Windows planned; Linux differently: alternating steps | 30.11, G5b | `gui.view.wheel` |
+| Trackpad scrolls by fine distances | yes | yes | built for macOS and Windows (macOS: seen with the trackpad's pixels in CI, §1.17; not tried by hand); Linux differently: steps of 48 units, animated | 30.11, G5b | `gui.view.wheel` |
+| Diagonal scrolling | yes | yes | built for macOS and Windows, both axes in one step (`Canvas.wheel`), not tried by hand; Linux differently: alternating steps | 30.11, G5b | `gui.view.wheel` |
 | Shift+wheel scrolls sideways | yes | yes (system) | built; the wheel reaches a view without its modifiers, so the canvas follows Shift by its key events | 30.11, N1 | `gui.view.wheel` |
 | Momentum, rubber band, overlay scroll bars | no | yes | will lack rubber band and overlay bars; momentum not checked | P0 (d) | — |
 | Scroll bars on both axes | yes | yes | built on Linux, composed here | 30.11, G6c | `gui.view.anchor` |
 | Deep zoom to 800 % in sharp tiles | yes | yes | built on Linux | 30.11 | `gui.view.deep` |
 | New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
 | Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
-| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS: planned, by the same message; Windows: built; the smoke run in CI plays a move to a display with twice the scale and back (§1.18) | 30.11, 30.17a, 30.29 | `gui.view.scale` |
+| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS: built, by the same message, not tried with two screens; Windows: built; the smoke run in CI plays a move to a display with twice the scale and back (§1.18) | 30.11, 30.17a, 30.29 | `gui.view.scale` |
 | "Rendering…" on a page not ready yet; the window goes on | yes | yes | built on Linux; the answer of the worker ends the wait of the window | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
-| A page or tile drawn partly says so, with a dashed frame | yes | yes | will lack | **gap 5** | `gui.view.stopped` |
-| A page that hits a limit shows a plain sentence | yes | error text in the page | will lack | **gap 5** | `gui.open.limit` |
+| A page or tile drawn partly says so, with a dashed frame | yes | yes | built, differently: the status line says it, "page drawn partly" as long as the page is shown; no frame | **gap 5** | `gui.view.stopped` |
+| A page that hits a limit shows a plain sentence | yes | error text in the page | built, differently: the sentence is in the status line, nothing in the page | **gap 5** | `gui.open.limit` |
 
 ### 1.3 Selection and copy
 
@@ -119,7 +119,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 |---|---|---|---|---|---|
 | Click on an internal link jumps | yes | yes | yes | 30.12 | `gui.nav.jump` |
 | External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window. Linux: Open in Browser runs `xdg-open` as the Tk viewer does, once for each yes. The keyboard is on Cancel; Tab and Shift+Tab go round the buttons, Return and Space press the one with the ring. In Tk Return is Cancel wherever the keyboard is | 30.12, 30.14b, 30.42, G1b | `gui.link.confirm` |
-| An address that macOS would rewrite is not opened | not applicable | yes | planned, differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
+| An address that macOS would rewrite is not opened | not applicable | yes | differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
 | Target of a link in the status line under the pointer | yes | no; the cursor only | not yet: moves without a button do not arrive. A small view over each link would hear them, but would take the presses from the canvas | N2 | `gui.nav.jump` |
 | Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | built on Linux | 30.13, N5 | `gui.nav.jump` |
 | Back, `Cmd.back` | Alt+Left | ⌘[ | built on Linux | 30.13 | `gui.nav.jump` |
@@ -158,9 +158,9 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Pages laid out and fitted in the area beside it (Phase 28) | yes | yes; it floats over the page | built on Linux, as Tk | 30.11 | `gui.view.side-area` |
 | Thumbnails, rendered when needed; click or Up, Down, Return | yes | yes | built on Linux; the rows of a lazy list have one height | 30.13 | `gui.side.thumbs` |
 | Outline as a tree with open and close | yes | yes | built on Linux; titles on one line, where Tk wraps them; boxes for a script without a font (§1.13) | 30.13, G7a | `gui.nav.jump` |
-| Attachments: list, tooltip, size on demand | yes; size probe stops at 16 MB | yes; no 16 MB stop | planned, as Tk | 30.13, 30.14 | `gui.side.attach` |
+| Attachments: list, tooltip, size on demand | yes; size probe stops at 16 MB | yes; no 16 MB stop | built, as Tk | 30.13, 30.14 | `gui.side.attach` |
 | Save attachment as, with a cleaned name proposed | yes | yes | built on Linux; the name is proposed only by the in-window chooser. An attachment is never opened or started, and as in Tk nothing is said about programs | 30.14b, N4 | `gui.side.attach` |
-| Click on an attachment's icon on the page selects its row | yes | yes | planned; no row names it | 30.13 | `gui.side.attach` |
+| Click on an attachment's icon on the page selects its row | yes | yes | lacks; no row names it | **gap 14** | — |
 | Layers with check boxes, radio groups and locks | yes | yes | built on Linux | 30.13 | `gui.side.layers` |
 
 ### 1.8 Menus, toolbar, shortcuts
@@ -168,8 +168,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
 | Menu bar from the command table, entries enabled by rule | in the window | system menu bar | built on Linux; built for macOS (30.16b): in the system's menu bar, and no longer in the window | 30.13, 30.16 | `gui.menu.commands` |
-| Shortcut shown beside each entry | yes | yes (⌘O) | Linux and Windows planned; built for macOS (30.16b), differently: `⇧⌘S` is part of the title, not a key equivalent of the row | 30.13, 30.16, G4h | `gui.keys.table` |
-| An open menu stays open while pages arrive | yes | yes | planned; macOS met since 2026-12-26 | 30.16, G4h | `gui.menu.commands` |
+| Shortcut shown beside each entry | yes | yes (⌘O) | built for Linux and Windows; built for macOS (30.16b), differently: `⇧⌘S` is part of the title, not a key equivalent of the row | 30.13, 30.16, G4h | `gui.keys.table` |
+| An open menu stays open while pages arrive | yes | yes | built. macOS: the menu stays, but a choice made while pictures arrive can be lost ([lean-gtk #54](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/54)) | 30.16, 30.46, G4h | `gui.menu.commands` |
 | Menus by keyboard: Alt+letter, also from a field; F10; arrows, Enter, Escape; the underlined letters in an open menu | yes | system | built on Linux, by our own keys and drawing (30.13, 30.18); the context menu and the `»` menu have no letters, as in Tk; Alt alone does nothing | 30.18 | `gui.keys.table`, `GuiText` |
 | Tab | goes round all widgets | system | built on Linux: round the fields and controls of the bars above the pages, with a blue ring; Enter or Space presses, Escape goes back. Not into the side bar | 30.18, N5 | `gui.keys.tab` |
 | Check marks, radio groups, submenus | yes | yes | built on Linux, differently: a drawn mark, flat menus; built for macOS (30.16b): `✓` in the title, flat menus without lines between the groups | 30.13, G6d | `gui.menu.marks` |
@@ -192,8 +192,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 |---|---|---|---|---|---|
 | Title: `*` when unsaved, name, flags, page and label | yes | name; page and zoom as subtitle; edited dot; flags beside it | built on Linux, as Tk; macOS met since 2026-12-26 | 30.13, 30.16, G4b | `gui.window.title` |
 | Icon in the title bar that can be dragged as the file | no | yes | will lack | **gap 7** | — |
-| Full screen by a command | no | View → Enter Full Screen, green button | Linux and Windows planned (new there); built for macOS (30.16b), also ⌃⌘F | 30.13, 30.30, G4c | `gui.window.fullscreen` |
-| Full screen asked for by the document; Escape leaves | yes | yes | built on Linux; built for macOS (30.16b); Windows planned | 30.13, 30.30, G4c | `gui.window.fullscreen` |
+| Full screen by a command | no | View → Enter Full Screen, green button | Linux and Windows: no, as Tk; built for macOS (30.16b), also ⌃⌘F | 30.13, 30.30, G4c | `gui.window.fullscreen` |
+| Full screen asked for by the document; Escape leaves | yes | yes | built on Linux; built for macOS (30.16b); Windows: by the same code, not tried in a real window | 30.13, 30.30, G4c | `gui.window.fullscreen` |
 | Identity line in full screen: name and path of the file | yes | yes | built on Linux, differently: our own line under lean-gtk's strip, which names only the program | 30.13, N7 | `gui.warn.honest` |
 | Icon and class of the window; icon of the program | yes | app bundle | the class is `LeanPDF` on Linux, and the menu entry of the bundle names it (30.22); icon of the program built on all three; X11 met since 2026-12-26 | 30.16, 30.17, 30.22, N8 | `gui.window.title` |
 | Status line with page, zoom, notes, errors | bottom strip | subtitle, and a pill that fades | built on Linux, as the strip | 30.13 | `gui.window.title` |
@@ -269,7 +269,7 @@ December 2026). **What is said of macOS and Windows was read in the source, not 
 | File as argument | `viewer FILE` | yes | built on Linux; a name may start with a dash; a file that cannot be read leaves an empty window that says why | 30.14a | `gui.start.cli` |
 | `--help`, usage error 2, no display 3 | yes | no | built on Linux; differently: without its worker the viewer ends with 1 | 30.14a | `gui.start.cli` |
 | `LEANPDF_VIEWER_GEOMETRY`, `LEANPDF_VIEWER_VIEW` | yes | no | built on Linux; differently: `LEANPDF_VIEWER_WORKER` is not read, the worker stands beside the program | 30.14a | `gui.start.cli` |
-| `LEANPDF_FONT_DIR`, `LEANPDF_SUBST_FONTS` for page fonts | yes | yes, through the worker | planned: the worker's start is shared | 30.14 | `gui.warn.fonts` |
+| `LEANPDF_FONT_DIR`, `LEANPDF_SUBST_FONTS` for page fonts | yes | yes, through the worker | built: both go to the worker as in Tk | 30.14 | `gui.warn.fonts` |
 
 **Fonts for the other scripts.** What stands in the way is not a statement: `fs_ops_user_justified` and
 `fs_ops_covered` allow any font file that `Op.startupFonts` reads before the window opens. But which files it reads is
@@ -282,7 +282,7 @@ and some plain files (`NanumGothic.ttf`, for its table of names).
 
 ### 1.14 Gaps: no row and no requirement
 
-Found by comparing the tables above with the text of rows 30.10–30.18 and 30.27–30.37 and with G1–G10 and N1–N9.
+Found by comparing the tables above with the text of rows 30.10–30.18 and 30.27–30.37 and with G1–G10 and N1–N9. Gap 14 was found by 30.25.
 
 | Gap | What is missing | Who has it today | Where it could go |
 |---|---|---|---|
@@ -290,7 +290,7 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 | gap 2 | Screen readers on Linux: the one desktop connection is unused by design. The names are there and tested (30.18) | macOS | 30.13 and 30.16; Linux: a requirement beside N3 |
 | gap 3 | Input methods on Linux. G7c's acceptance test needs IBus; the design note (§4.1) opens no second connection, which rules IBus out: confirmed by 30.18. It does not rule out XIM, the older protocol that Tk uses over the display's own connection; lean-gtk does not have it | Tk's own support | a requirement for lean-gtk |
 | gap 4 | Cut and paste of marks | macOS | 30.12 |
-| gap 5 | "Drawn partly" and the plain sentences for a page that hits a limit | both | 30.11 |
+| gap 5 | Partly closed: the status line says "page drawn partly" and why a page cannot be drawn. The dashed frame and a text in the page are missing | both | a listed difference |
 | gap 6 | Closed: menus by keyboard are built by us (30.13, 30.18) | Tk | — |
 | gap 7 | Recent documents, the file icon in the title bar, Services, the Window menu | macOS | 30.16 lists them as missing, or a requirement |
 | gap 8 | Fade after a zoom, sliding jumps, Reduce motion | macOS | 30.11, or a listed difference |
@@ -299,6 +299,7 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 | gap 11 | Closed by 30.14a: command line help, exit codes, the two `LEANPDF_VIEWER_*` variables | Tk | — |
 | gap 12 | Closed by 30.40: copy, cut and paste in the find bar, the page field, notes and added texts, with lean-gtk [#49](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/49) | both | — |
 | gap 13 | *Closed 2026-12-27.* **Another program that goes away ended the viewer** (X11): it asked for the copied text, or dropped a file, and closed its display before the answer | Linux | met by lean-gtk `594e7174` ([#47](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/47)); shown by `gui.open.drop` and `gui.select.copy` (30.41) |
+| gap 14 | A click on a file attachment's icon on the page does nothing; the side bar lists the attachment | both | a row of its own, or a listed difference |
 
 ### 1.15 One need for lean-gtk that N1–N9 do not name
 
@@ -311,19 +312,20 @@ held since a press on it, also outside of it. For the time between clicks we sta
 
 ### 1.16 What a user would miss most, in order
 
-With the plan as it stands and none of the open requirements met:
+As built on 2026-12-28. "Built" for macOS means what §1.17 says about it.
 
 1. macOS: opening a PDF from Finder or the Dock (G4e) is built since 30.34, dropping one on the window since 30.16b.
-2. Pinch zoom on macOS is built since 30.16b. Everywhere, zoom about the pointer with the wheel (N1).
+2. Pinch zoom on macOS is built since 30.16b. Everywhere, zoom with the wheel exactly about the pointer (N1; now up to 16 points beside it).
 3. **Typing and reading Chinese, Japanese, Korean, Arabic or Indic scripts** in notes, titles and file names (G4f, G7, gap 3).
    For the people concerned this comes first.
 4. *Met by 30.38:* documents open the way they ask to (gap 1), except for the window's size and place (N6).
-5. **The system's file dialog** on Linux, and from the menu on macOS (G4i); the proposed file name in Save As (N4).
+5. **The system's file dialog** on Linux (G4i); macOS and Windows have it. The proposed file name in Save As there (N4).
 6. macOS: full screen (G4c) is built since 30.16b.
 7. **macOS: VoiceOver** (gap 2). Built since 30.16b, not tried with it. For the people concerned this comes first.
-8. **The pointer's shape** over text and links (G6b).
+8. *Met by 30.36:* the pointer's shape over text and links.
 9. **Linux: smooth trackpad scrolling** (G5b).
-10. **macOS: shortcuts in the menus** (G4h), Hide and the other system entries (G4g, gap 7), cut and paste of marks (gap 4).
+10. **macOS: shortcuts at the right edge of the menus** (G4h), Services and the Window menu (gap 7), cut and paste of marks (gap 4). Hide and the
+    other entries of the application menu are built.
 
 ### 1.17 What `LeanPdfGtk.app` has after 30.16b
 
@@ -636,19 +638,19 @@ which new case checks the same behaviour. Helper functions with checks of their 
 
 ## Part 3: only in the new viewer
 
-All of it is planned.
+Built, unless a row says otherwise. The statements are described in [viewer-gtk.md](viewer-gtk.md#what-is-proved).
 
 | What | Today | Row |
 |---|---|---|
 | One program for three systems: the same model, update and views, so a feature comes to all at once | two programs | 30.10–30.14 |
 | The file operations of the window on macOS and Windows go through the same monitor as on Linux, inside the statement `fs_ops_user_justified` | macOS: Swift code, outside the statement | 30.7b, 30.16, 30.17 |
-| The files-touched list proved equal to the monitor's log, also on macOS (`panel_scene_eq_log`) | proved for the Tk viewer only | 30.13, 30.19 |
+| The files-touched panel proved to show the log it was given, on all three systems (`panel_scene_eq_log`); that this is the monitor's log is trusted | Tk viewer: its rows are proved to be formatted from the log. macOS app: nothing | 30.13, 30.19 |
 | No Tcl in the process, hence nothing to lock down | Tk viewer: Tcl with commands removed | 30.8, 30.9 |
-| Statements about the window: `display_ops_local`, `viewer_effects_monitored`, `privileged_after_gesture`, `link_after_confirmation`, `chooser_grant_is_selection` | none | 30.7a, 30.7b, 30.19, 30.20 |
+| Statements about the window: `display_ops_local`, `viewer_effects_monitored`, `privileged_after_gesture` (its part 3 is about web addresses), `chooser_grant_is_selection` | none | 30.7a, 30.7b, 30.19, 30.20 |
 | The monitor never refuses the viewer | for reading, writing, comparing and looking up files proved if the answers are honest (`viewer_file_requests_allowed`); the rest asserted by tests | 30.20 |
 | The warning about missing fonts on macOS | Tk only | 30.13 |
-| Full screen by a command on Linux and Windows | only when the document asks | 30.13 |
-| The same headless test sessions on Linux, macOS and Windows, without a window | 54, 37 and 5 different cases | 30.15–30.17 |
+| Full screen by a command on Linux and Windows: **not built** | only when the document asks | — |
+| The same headless test sessions on Linux, macOS and Windows, without a window: CI runs them on all three | 54, 37 and 5 different cases | 30.15–30.17 |
 | A Linux bundle without Tcl, Tk and their X libraries: built (30.22), `LeanPDF-gtk-linux-<arch>.tar.gz`; the programs link the C library only. Without `inspect` | bundled | 30.22 |
 
 What the statements do not cover: lean-gtk's own native code and the systems' libraries stay trusted, as Tk and

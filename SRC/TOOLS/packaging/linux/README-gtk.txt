@@ -16,10 +16,11 @@ Run
 
 What differs from LeanPDF, in short
   * Files are chosen in a panel inside the window.
-  * Text in a field or a note cannot be cut or copied; Ctrl+V pastes into the page and find fields.
-  * No input methods (Chinese, Japanese, Korean), no AltGr characters such as @ on a German keyboard.
+  * Text in fields and notes: copy, cut and paste with Ctrl+C, Ctrl+X and Ctrl+V only, not from a menu.
+  * No input methods (Chinese, Japanese, Korean).
   * Trackpads scroll in steps.
-  * New marks carry no date.
+  * A mark saved into a PDF carries the date and time of saving, in UTC; an exported one (XFDF)
+    carries none.
   * New: dark bars, if the desktop's X11 settings name a dark theme.
   * The command-line inspector is not in this bundle.
   The whole list: SRC/DOC/viewer-gtk-differences.md in the source.

@@ -601,11 +601,20 @@ depend on shell theorems.
 | `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`, `web_address_confirmed`, `web_address_confirmed_tk`, `display_ops_local` |
 | `Worker.Serve` | `worker_ops_stdio_only` |
 
+One of the 16, `display_ops_local`, is only about the additional viewer on lean-gtk, although its proof needs no theorem of lean-gtk.
+
 Five more, new since task 30.27, are about the additional viewer on lean-gtk (`LeanPdf.Shell.Gui`), which is in none of
 VeriLib's bundles, as each of them says in its first sentence: `chooser_grant_is_selection`, `viewer_file_requests_allowed`,
 `panel_scene_eq_log`, `privileged_after_gesture` and `viewer_effects_monitored`. Their proofs are in
 `LeanPdfGtkProof.ForHumans`. `LeanPdfProof.lean` imports them, so the three roots reach them.
 Their proofs use theorems of lean-gtk.
+
+**What a store release gains by these five, and what not.** A release made from this state has 50 rows in `specs.csv`, and its build
+compiles the five proofs, so the source package has them with the rest. For that the recipe has lean-gtk as a third source archive. The
+programs of the release stay the same: `viewer`, `worker` and `inspect` contain no module of lean-gtk, which
+`SRC/TOOLS/check-hygiene.sh` checks. The five statements, and `display_ops_local`, are about the preview `viewer-gtk`, which VeriLib does not build,
+certify or sign. **They are not claims about the released `viewer`.** What holds for its window is in the other statements, such as
+`tclStream_safe` and `web_address_confirmed_tk`, and in [safety.md](safety.md#26-capability-guarantees-camera-microphone-network-files-phase-17).
 
 The same import path reaches `App.Budget.Pool.used_le_ceiling` through the secondary
 memory spec. Secondary specs stay out of the CSV. The guard pins the underlying theorems

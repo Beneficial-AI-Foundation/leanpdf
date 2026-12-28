@@ -23,11 +23,12 @@ Run
 
 What differs from LeanPDF, in short
   * No console window opens with the viewer.
-  * Text in a field or a note cannot be cut or copied.
+  * Text in fields and notes: copy, cut and paste with Ctrl+C, Ctrl+X and Ctrl+V only, not from a menu.
   * Files on a network share without a drive letter cannot be chosen in the dialog of Windows; a
     panel in the window opens for them. Dropped on the window they are ignored.
   * Ctrl and - beside the letters of a French keyboard does not zoom; the number pad does.
-  * New marks carry no date.
+  * A mark saved into a PDF carries the date and time of saving, in UTC; an exported one (XFDF)
+    carries none.
   * New: dark bars when Windows is dark.
   * The command-line inspector is not in this bundle.
   The whole list: SRC/DOC/viewer-gtk-differences.md in the source.
