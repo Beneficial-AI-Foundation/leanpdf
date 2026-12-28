@@ -106,7 +106,7 @@ interpreter performs raw input or output. `SRC/TOOLS/capability-scan.py` looks a
 interface used by our code, except the local socket to the display on Linux. Neither the core nor the other programs import lean-gtk.
 
 One guard of the Tk viewer and the macOS app does **not** cover this viewer yet: the reach scan, which shows that no PDF code runs on a
-document in the window's process ([safety.md](safety.md#24-the-confined-document-worker-tasks-122a-122b-297291327)).
+document in the window's process ([safety.md](safety.md#24-the-confined-document-worker-tasks-122a-122b-2972913)).
 
 ## What is proved
 

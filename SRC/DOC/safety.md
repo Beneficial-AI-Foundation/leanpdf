@@ -4,7 +4,7 @@ What LeanPDF does for safety, how that compares with other projects attacking th
 problem, and what would raise the degree of safety further. Status date: 2026-12-24. The exit
 criteria of Phases 0–12, 17–22, 24, 25, 27 and 28 are ticked in
 [progress.md](../../progress.md), on a mix of machine-checked proofs and measurements (it says
-which is which). Phases 16, 23, 26 and 29 are not ticked yet.
+which is which). Phases 16, 23, 26, 29 and 30 are not ticked yet.
 Companion documents: [comparison.md](comparison.md) (the full side-by-side tables against
 other projects) and [safedocs-comparison.md](safedocs-comparison.md) (the SafeDocs/DaeDaLus
 deep dive). Revised 2026-11-23 to incorporate corrections from an independent security
@@ -627,8 +627,8 @@ rests on the reviewed interpreter, the C below it and the two scans.
 
 * The interpreter. One `match` arm per `Op` performs the primitive it names, after the
   monitor allows it. `Run/Display.lean` also reads the X authority file.
-* **Tk viewer: Tcl/Tk is a trusted interpreter inside the process.** The theorems and the word check are about what our code sends to it, not about
-  what it can do. Phase 30 does not change that for this viewer.
+* **Tk viewer: Tcl/Tk is a trusted interpreter inside the process.** The theorems and the word check are about the words that our code sends to it, not
+  about what a script computes from them or what Tcl can do. Phase 30 does not change that for this viewer.
 * **macOS app: no reference monitor.** Its Swift code opens, writes and logs files itself. Phase 30 does not change that for this app either.
 * lean-gtk's Lean code: layout, drawing, key handling and the loop around the program. Its own theorems cover part of it. A fault there can show
   something wrong or lose input. That it reaches the outside only through our interpreter, and so through the monitor, is enforced by `capscan.lean`.
