@@ -321,6 +321,8 @@ section Overlay
 open Overlay
 /-- `look`: what follows names no file. -/
 theorem o_look (s o) : Ok (look s o) := by unfold look; calm_ok
+/-- `leave`: what follows names no file. -/
+theorem o_leave (s o) : Ok (leave s o) := by unfold leave; calm_ok
 /-- `rested`: what follows names no file. -/
 theorem o_rested (s o) : Ok (rested s o) := by unfold rested; calm_ok
 /-- `Overlay.settle`: what follows names no file. -/
@@ -410,7 +412,7 @@ theorem o_update (m s) : Ok (Overlay.update m s) := by
     dsimp (zeta := false) only
     calm_ok [o_settle, o_answered]
   | _ =>
-    calm_ok [o_settle, o_selectAll, o_copy, o_find, o_advance, o_look, o_rested, o_overdue, o_follow, o_ask]
+    calm_ok [o_settle, o_selectAll, o_copy, o_find, o_advance, o_look, o_rested, o_leave, o_overdue, o_follow, o_ask]
 end Overlay
 
 section Edit

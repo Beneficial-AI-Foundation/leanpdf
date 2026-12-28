@@ -27,7 +27,8 @@ send messages to others (`Step.send`), and these are handled before anything els
 * Another scale of the window (`Msg.scaled`) goes to the canvas first, which keeps the page in view, then to all
   areas as news: none of them keeps a picture that was made for the old one.
 * At the end the canvas learns its size, if the others leave it another one (`State.room`), and the chrome
-  and the side bar learn that another page is shown (`turned`); a message about a view that is gone is
+  and the side bar learn that another page is shown (`turned`); requests for texts that nobody waits for any more are
+  dropped (`Overlay.leave`); a message about a view that is gone is
   forgotten (`Chrome.forget`); the new texts and icons of the window are
   drawn (`State.drawStills`).
 
@@ -229,6 +230,7 @@ def update (m : Msg) (s : State) : State × List Cmd :=
     if !t.opts.bars || t.gen == s.gen && t.canvas.page == s.canvas.page then (t, cmds)
     else run mostSteps [.chrome .turned, .side .turned] t cmds
   let (t, cmds) := if Overlay.lacks t then run mostSteps [.overlay .look] t cmds else (t, cmds)
+  let (t, cmds) := if (Overlay.spare t).isEmpty then (t, cmds) else run mostSteps [.overlay .leave] t cmds
   ({ t with chrome := Chrome.forget t }.drawStills, cmds.reverse)
 
 /-! ### What the types promise

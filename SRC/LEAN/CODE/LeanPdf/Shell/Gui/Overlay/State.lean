@@ -63,6 +63,8 @@ inductive Msg where
   | look
   /-- That timer. -/
   | rested
+  /-- Nobody waits for some of the texts and links that were asked for (`Overlay.spare`). -/
+  | leave
   /-- The time of search `serial` is over. -/
   | searchOver (serial : Nat)
 

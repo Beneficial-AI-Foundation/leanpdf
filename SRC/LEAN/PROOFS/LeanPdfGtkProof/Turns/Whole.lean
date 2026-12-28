@@ -442,11 +442,22 @@ theorem update_tail (m) {s} (hs : Asking s) {n} (hn : n = mostSteps) :
     split
     · exact run_tail _ _ _ _ a2 (.cons rfl .nil) h2
     · exact h2
-  generalize (if Overlay.lacks t2 then run mostSteps [.overlay .look] t2 cmds2 else (t2, cmds2)) = p at h3 ⊢
+  have a3 : Asking (if Overlay.lacks t2 then run mostSteps [.overlay .look] t2 cmds2 else (t2, cmds2)).1 := by
+    split
+    · exact Asking.keep a2 (run_opts ..)
+    · exact a2
+  generalize (if Overlay.lacks t2 then run mostSteps [.overlay .look] t2 cmds2 else (t2, cmds2)) = p at h3 a3 ⊢
   obtain ⟨t3, cmds3⟩ := p
-  refine ⟨fun c hc => h3.1 c (List.mem_reverse.1 hc), h3.2.trans (.inr ?_)⟩
+  dsimp only
+  have h4 : Tail t cmds (if (Overlay.spare t3).isEmpty then (t3, cmds3) else run mostSteps [.overlay .leave] t3 cmds3) := by
+    split
+    · exact h3
+    · exact run_tail _ _ _ _ a3 (.cons rfl .nil) h3
+  generalize (if (Overlay.spare t3).isEmpty then (t3, cmds3) else run mostSteps [.overlay .leave] t3 cmds3) = p at h4 ⊢
+  obtain ⟨t4, cmds4⟩ := p
+  refine ⟨fun c hc => h4.1 c (List.mem_reverse.1 hc), h4.2.trans (.inr ?_)⟩
   rw [drawStills_files]
-  exact forget_files t3
+  exact forget_files t4
 
 /-- What a message may send on: what states no answer, or the log for the panel, which gives nothing further. -/
 def Mild (m : Gui.Msg) : Prop := quiet m = true ∨ ∃ log, m = .chrome (.files log)
@@ -524,6 +535,6 @@ theorem update_opts (m s) : (update m s).1.opts.systemFiles = s.opts.systemFiles
     split
     · exact (run_opts ..).trans h
     · exact h
-  exact step' (step (step rfl))
+  exact step (step' (step (step rfl)))
 
 end LeanPdf.Shell.Gui.Proof

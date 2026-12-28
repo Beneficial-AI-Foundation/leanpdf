@@ -130,7 +130,7 @@ def Msg.whileBusy : Msg → WhileBusy
   | .reply _ => .handle
   | .side (.attachmentSave _) | .side (.attachmentSize _) | .side (.attachment _) => .refuse
   | .side _ => .handle
-  | .overlay (.hover _) | .overlay .look | .overlay .rested | .overlay (.linkDone ..) | .overlay .follow | .overlay .search
+  | .overlay (.hover _) | .overlay .look | .overlay .rested | .overlay .leave | .overlay (.linkDone ..) | .overlay .follow | .overlay .search
   | .overlay (.searchOver _) | .overlay .linkTick => .handle
   | .overlay _ | .edit _ => .refuse
   | .files (.done _) | .files (.chooserDone _) | .files .tick | .files (.panel ..) | .files .noPanel

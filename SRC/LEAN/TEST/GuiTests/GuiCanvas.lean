@@ -69,7 +69,7 @@ theorem rows_mem {c : Canvas.Part} {n p : Nat} {r : List Nat} (hr : r ∈ c.rows
 #guard
   let s := does seven [.zoom (.choose .actual)]
   let t := does s [.rotate true]
-  let size (s : State) := (View.placeOf s.canvas.places 0).map fun p => (p.w, p.h)
+  let size (s : State) : Option (Nat × Nat) := (View.placeOf s.canvas.places 0).map fun p => (p.w, p.h)
   size s == (size t).map Prod.swap && t.canvas.images.all (·.isNone) && t.canvas.rot == .r90 &&
     size (does t [.rotate true, .rotate true, .rotate true]) == size s &&
     (does t [.rotate false]).canvas.rot == .r0

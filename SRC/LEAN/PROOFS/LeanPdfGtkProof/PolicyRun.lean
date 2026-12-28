@@ -350,8 +350,15 @@ theorem update_from (m s) {Q : State × List Gui.Cmd → Prop} {n} (hn : n = mos
   generalize (if Overlay.lacks t2 then run mostSteps [.overlay .look] t2 cmds2 else (t2, cmds2)) = p at h3 ⊢
   obtain ⟨t3, cmds3⟩ := p
   dsimp only
+  have h4 : Q (if (Overlay.spare t3).isEmpty then (t3, cmds3) else run mostSteps [.overlay .leave] t3 cmds3) := by
+    split
+    · exact h3
+    · exact more _ (.cons rfl .nil) (t3, cmds3) h3
+  generalize (if (Overlay.spare t3).isEmpty then (t3, cmds3) else run mostSteps [.overlay .leave] t3 cmds3) = p at h4 ⊢
+  obtain ⟨t4, cmds4⟩ := p
+  dsimp only
   rw [List.reverse_reverse]
-  exact last _ _ h3
+  exact last _ _ h4
 
 /-- From the first run to the whole turn. -/
 theorem t_from (m s) {n} (hn : n = mostSteps) (first : FineP K (run n ((held m s).getD [m]) s [])) : FineP K (update m s) := by
