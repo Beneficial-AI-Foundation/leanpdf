@@ -115,16 +115,16 @@ def write (g : Grant) (bytes : ByteArray) (before : Before) : App (Except String
       .ok <$> Save.writeAtomicApp g bytes (resolve := before matches .opened _))
     fun e => return .error (toString e)
 
-/-- **The date for the marks of a save**, as the Tk viewer writes it (`Save.pdfDate`): UTC, to the second. Empty if the
+/-- **The date for the marks of a save or an export**, as the Tk viewer writes it (`Save.pdfDate`): UTC, to the second. Empty if the
 system does not give it: that is no reason not to save. -/
 def date : App String :=
   App.tryCatch (return Save.pdfDate (← App.perform .currentDate)) fun _ => return ""
 
-/-- Random bytes, if the document is encrypted, and then the date, if it is wanted. -/
-def prepare (encrypted dated : Bool) : App (Except String (String × ByteArray)) := do
+/-- Random bytes, if the document is encrypted, and then the date. -/
+def prepare (encrypted : Bool) : App (Except String (String × ByteArray)) := do
   match ← Save.seedApp encrypted with
   | .error e => return .error e
-  | .ok seed => return .ok (← if dated then date else pure "", seed)
+  | .ok seed => return .ok (← date, seed)
 
 /-- **Carries out an operation on a file.** -/
 def file (d : Desk) (f : FileFx) : App (Option Reply) := do
@@ -134,7 +134,7 @@ def file (d : Desk) (f : FileFx) : App (Option Reply) := do
   | .compare opened g => d.run (.compared g <$> Save.diskStateApp opened g); return none
   | .write g bytes before => d.run (.wrote g <$> write g bytes before); return none
   | .probe paths => d.run (.probed <$> paths.mapM fun p => return (p, ← look p)); return none
-  | .prepare encrypted dated => d.run (.prepared <$> prepare encrypted dated); return none
+  | .prepare encrypted => d.run (.prepared <$> prepare encrypted); return none
   | .check bytes store plan =>
     let (stall, on) := (← App.getRef d.stall, ← App.getRef d.stallOn)
     let checked := Worker.ClientApp.strictCheckFresh d.worker.limits d.worker.start bytes store plan d.worker.deadlineMs stall on

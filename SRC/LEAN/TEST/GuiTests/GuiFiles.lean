@@ -394,6 +394,8 @@ def drops (ps : List String) : Msg := .files (.dropped ps)
 /-- The marks are exported. -/
 def exported : World := marked.play [cmd .exportXfdf, press .enter]
 #guard exported.writes == ["write /tmp/a.xfdf"] && exported.says == "exported 1 mark(s) to a.xfdf" && exported.s.edit.marks.dirty
+-- The mark has the date of the export.
+#guard ((exported.disk.files.lookup "/tmp/a.xfdf").bind String.fromUTF8?).any fun xml => (xml.splitOn " date=\"D:20260102030405Z\"").length == 2
 -- Into the document without marks they come back, as marks that are not saved; a second time they are there already.
 def back : World := { clean with disk := exported.disk }.play (cmd .importXfdf :: named "a.xfdf")
 #guard back.says == "a.xfdf: 1 imported, 0 already present, 0 skipped" && back.marks.length == 1 && back.s.edit.marks.dirty &&

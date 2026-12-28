@@ -224,7 +224,7 @@ cells that still said *planned* against the sources and the names of the test ca
 | Save into an encrypted file | yes | yes | built on Linux | 30.14b | `gui.save.encrypted` |
 | The date of a mark: `/M` that of the save, `/CreationDate` that of the first one; UTC, to the second | yes, from Tcl | yes, from Lean | built: the same bytes as in Tk, from the operation `currentDate`, one question a save. If the system does not give the date both are empty, where the Tk viewer would write 1970 or not save | 30.47 | `gui.save.date` |
 | Import annotations, `Cmd.importXfdf` | yes | yes | built on Linux | 30.14b | `gui.xfdf.roundtrip` |
-| Export annotations, `Cmd.exportXfdf` | yes | yes | built on Linux; name proposed on Linux only; the file has no date (the Tk viewer and the macOS app write one): `currentDate` is allowed for saved marks only | 30.14b, 30.47, N4 | `gui.xfdf.roundtrip` |
+| Export annotations, `Cmd.exportXfdf` | yes | yes | built on Linux; name proposed on Linux only; every mark has the date of the export, the same text as in Tk; without a date from the system it has none | 30.14b, 30.47, N4 | `gui.xfdf.roundtrip`, `gui.save.date` |
 
 **How far the file cases go (30.14b).** The cases with `/disk` in their name (`Gui/Test/Cases/RealFiles.lean`) run the
 program with its worker and monitor on real files, and compare what the disk holds afterwards: Save, Save As, rights,

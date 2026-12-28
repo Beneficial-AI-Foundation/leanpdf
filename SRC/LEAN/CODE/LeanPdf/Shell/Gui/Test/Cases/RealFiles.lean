@@ -404,6 +404,15 @@ def dates (name : String) : Test (List (Option String × Option String)) := do
       | _ => none
     return (text "M", text "CreationDate")
 
+/-- The `date` of every mark in an XFDF text. -/
+def exportDates (xml : String) : List String :=
+  ((xml.splitOn " date=\"").drop 1).map fun rest => (rest.takeWhile (· != '"')).toString
+
+/-- **The export that the Tk viewer makes** of these marks of the bytes `before` (`Viewer.exportXfdf`), dated `date`. -/
+def exportAsTk (before : ByteArray) (marks : Marks.Store) (date : String) : Test String := do
+  let .ok o := Api.openBytes before | stop "the file before cannot be opened"
+  return Xfdf.toXfdf marks (Save.pageBox o.doc) date (some "a.pdf")
+
 /-- **The file that the Tk viewer makes** of the bytes `before` and these marks, when Tcl's clock says `seconds`
 (`Viewer.nowDate`, `Viewer.buildSave`, which is `Save.build` by `Worker.Serve.saveThrough_eq`). `none`: with an empty date. -/
 def asTk (before : ByteArray) (marks : Marks.Store) (seconds : Option Int) : Test ByteArray := do
@@ -416,7 +425,8 @@ def asTk (before : ByteArray) (marks : Marks.Store) (seconds : Option Int) : Tes
 def both (made created : String) : Option String × Option String := (some made, some created)
 
 /-- **The date of a mark is that of the save**: a new mark, a changed one, a second save, an encrypted file; the same
-bytes as the Tk viewer's. The monitor sees one question for each save, also into another file, and none for anything else. -/
+bytes as the Tk viewer's. An export has its own date on every mark. The monitor sees one question for each save, also into
+another file, and for each export, and none for anything else. -/
 def realDateCase : Test Unit := do
   let file ← pale.paper.save "a.pdf"
   aside "a.xfdf" "old.xfdf"
@@ -461,16 +471,30 @@ def realDateCase : Test Unit := do
     same "only the new mark has the new date" (← dates "a.pdf") [both two one, both two two, both three three]
     d.ctrl 's'; d.calm
     d.tells "no unsaved marks: nothing to save"
-    d.menu 0 "Export annotations..."; d.calm; d.press "Save"; d.calm
+    asked 4 "nothing to save"
+    -- An export: every mark has the date of the export. A chooser that is closed and a file that is not replaced have no question.
+    now.set 1798782255
+    let exporting (button : String) : Test Unit := do d.menu 0 "Export annotations..."; d.calm; d.press button; d.calm
+    exporting "Cancel"
+    asked 4 "an export that the user gives up"
+    let marks := (← d.state).edit.marks
+    exporting "Save"
     d.tells "exported 3 mark(s) to a.xfdf"
-    asked 4 "nothing to save, and an export"
+    asked 5 "an export"
+    let out := String.fromUTF8! (← onDiskNow "a.xfdf")
+    same "the marks in the export" (exportDates out) (.replicate 3 "D:20270101054415Z")
+    check "the export of the Tk viewer" (out == (← exportAsTk (← onDiskNow "a.pdf") marks "D:20270101054415Z"))
+    exporting "Save"
+    d.press "Cancel"; d.calm
+    asked 5 "an export that would replace a file"
+    same "the document keeps its dates" (← dates "a.pdf") [both two one, both two two, both three three]
     -- Save As: none for a chooser that is closed, one for the file.
     now.set 0
     let saveAs : Test Unit := do d.key (.character 's') { control := true, shift := true }; d.calm
     saveAs; d.key .escape; d.calm
-    asked 4 "a chooser that is closed"
+    asked 5 "a chooser that is closed"
     saveAs; d.nameFile "copy"; d.calm
-    asked 5 "Save As"
+    asked 6 "Save As"
     same "the copy: no mark is changed" (← dates "copy.pdf") (← dates "a.pdf")
   now.set 1798782254
   -- An encrypted file. The dates in it are read through its key.
@@ -493,10 +517,11 @@ def realDateCase : Test Unit := do
   let some (some made, some created) := (← dates "a.pdf")[3]? | stop "no fourth mark"
   check s!"the system's date: {made}" (made == created && Save.pdfDate before ≤ made && made ≤ Save.pdfDate after)
 
-/-- **The system does not give the date**: the marks are saved all the same, with empty dates, and nothing else is different.
+/-- **The system does not give the date**: the marks are saved and exported all the same, with empty dates or none, and nothing else is different.
 A later save dates what is changed then. -/
 def realNoDateCase : Test Unit := do
   let file ← pale.paper.save "a.pdf"
+  aside "a.xfdf" "none.xfdf"
   let first ← IO.FS.readBinFile file
   let works ← IO.mkRef false
   let clock : IO Int := do if ← works.get then return 951786061 else throw (IO.userError "no clock")
@@ -512,6 +537,13 @@ def realNoDateCase : Test Unit := do
     same "empty" (← dates "a.pdf") [both "" ""]
     check "nothing else is different" ((← onDiskNow "a.pdf") == (← asTk first marks none))
     check "no mark is left unsaved" !(← d.state).edit.marks.dirty
+    d.menu 0 "Export annotations..."; d.calm; d.press "Save"; d.calm
+    d.tells "exported 1 mark(s) to a.xfdf"
+    same "the export: a question" (← d.events "issue currentDate") 2
+    same "the export: without an answer" (← d.events "fail currentDate") 2
+    let out := String.fromUTF8! (← onDiskNow "a.xfdf")
+    same "the export has no date" (exportDates out) []
+    check "the mark is in it" ((out.splitOn "<highlight ").length == 2)
     works.set true
     d.whole; d.clear
     d.clickIn 0 (boxIn hues "green")
@@ -525,8 +557,8 @@ def realFilesCases : List Case := [
   { name := "gui.save.targets/disk", needs := .worker, what := "read-only, changed meanwhile, made meanwhile, cancelled: what the disk holds", run := realRefusalCase },
   { name := "gui.save.stall/disk", needs := .worker, what := "workers killed while a save runs; the file stays whole", run := realKillCase },
   { name := "gui.save.targets/held", needs := .worker, what := "another program has the file open", run := realHeldCase },
-  { name := "gui.save.date", needs := .worker, what := "the date of a mark: new, changed, saved again, encrypted; as the Tk viewer; one question a save", run := realDateCase },
-  { name := "gui.save.date/none", needs := .worker, what := "the system gives no date: the marks are saved without", run := realNoDateCase },
+  { name := "gui.save.date", needs := .worker, what := "the date of a mark: new, changed, saved again, encrypted; of an export; as the Tk viewer; one question each", run := realDateCase },
+  { name := "gui.save.date/none", needs := .worker, what := "the system gives no date: the marks are saved and exported without", run := realNoDateCase },
   { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
   { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase },
   { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase },

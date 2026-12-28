@@ -148,7 +148,6 @@ viewers. The process that draws the window is **not in a sandbox**; only the doc
   Once, in CI, a document opened without the place it asks for, or did not open; the cause is not known.
 * **No screen reader** has been tried on any system.
 * **Linux** has no native Wayland window.
-* **Exported annotations** (XFDF) carry no date; marks saved into a PDF do.
 
 What we need from lean-gtk is in [lean-gtk-requirements.md](lean-gtk-requirements.md).
 

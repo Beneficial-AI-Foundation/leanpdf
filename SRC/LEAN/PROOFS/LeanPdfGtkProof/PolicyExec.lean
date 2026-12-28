@@ -543,7 +543,7 @@ theorem x_effect (s : Gui.Session) (fx : Fx) (all : ∀ g ∈ K.grants, Has K g)
         fun _ _ _ => good_pure trivial)
       obtain ⟨g, hg, rfl⟩ := h p hp
       exact (all g hg).2
-    | prepare e t => exact else_good _ _ (by unfold Exec.Desk.run Exec.prepare Exec.date Save.seedApp; elsewhere) up
+    | prepare e => exact else_good _ _ (by unfold Exec.Desk.run Exec.prepare Exec.date Save.seedApp; elsewhere) up
     | check b st pl =>
       exact else_good _ _ (by unfold Exec.Desk.run; elsewhere [strictCheck_ops]) up
   | chooser f =>

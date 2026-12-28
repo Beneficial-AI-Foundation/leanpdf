@@ -355,7 +355,7 @@ theorem disk_ops (o g) : (Save.diskStateApp o g).AllOps (Within asks allow n) :=
 /-- The operations of `Save.seedApp` are allowed. -/
 theorem seed_ops (e) : (Save.seedApp e).AllOps (Within asks allow n) := by unfold Save.seedApp; all_ops
 /-- The operations of `Exec.prepare` are allowed. -/
-theorem prepare_ops (e t) : (Exec.prepare e t).AllOps (Within asks allow n) := by
+theorem prepare_ops (e) : (Exec.prepare e).AllOps (Within asks allow n) := by
   unfold Exec.prepare Exec.date; all_ops [seed_ops]
 /-- The operations of `Exec.write` are allowed. -/
 theorem write_ops (g b f) : (Exec.write g b f).AllOps (Within asks allow n) := by

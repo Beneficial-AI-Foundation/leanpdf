@@ -80,9 +80,9 @@ inductive FileFx where
   | write (g : Grant) (bytes : ByteArray) (before : Before)
   /-- Ask what stands at these paths (`Save.targetProblem` judges the answer). -/
   | probe (paths : List String)
-  /-- What a new file needs from the system: random bytes for an encrypted document (`Save.seedApp`), and, if the
-  marks are to be `dated`, the date (`Op.currentDate`, `Save.pdfDate`). -/
-  | prepare (encrypted dated : Bool)
+  /-- What a new file with marks needs from the system: random bytes for an encrypted document (`Save.seedApp`) and the
+  date (`Op.currentDate`, `Save.pdfDate`). -/
+  | prepare (encrypted : Bool)
   /-- The strict check of a save in a fresh worker (`Worker.ClientApp.strictCheckFresh`): the file may be
   written only if it passes. -/
   | check (bytes : ByteArray) (store : Worker.Protocol.StoreFacts) (plan : Worker.Protocol.PlanFacts)
