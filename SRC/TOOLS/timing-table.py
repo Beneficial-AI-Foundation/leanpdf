@@ -44,7 +44,7 @@ def read(path, names):
         else:
             v = {"page asked for to there": r["render_ms"], "Next page to complete view": r["wait_ms"], "open (not comparable)": [r["open_ms"]]}
             m = [[r["app_mib"]], [r["worker_mib"]], [r["sum_mib"]]]
-        name = os.path.splitext(r["file"])[0]
+        name = r["file"][:-4] if r["file"].lower().endswith(".pdf") else r["file"]  # LeanPdf.app leaves .pdf out, and names hold dots
         if name in out:
             old, om = out[name]
             v, m = {k: old[k] + v[k] for k in v}, [a + b for a, b in zip(om, m)]
