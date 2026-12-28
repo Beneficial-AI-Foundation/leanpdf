@@ -596,24 +596,33 @@ system; when it is on the screen, nobody says.
 
 | macOS, the pinned corpus | `LeanPdf.app` | `viewer-gtk` | Threshold |
 |---|---|---|---|
-| Files, pages | after the CI run | after the CI run | all |
-| Page asked for to there: median / p95 / longest | after the CI run | after the CI run | p95 ≤ 500 ms |
-| Next page to complete view: median / p95 | after the CI run | after the CI run | |
-| Start of the measuring program to the first complete view (another definition for each) | after the CI run | after the CI run | |
-| Peak footprint: app, worker, sum | after the CI run | after the CI run | ≤ 1 GiB |
-| Frame while scrolling, `1706` and `2303`: median / p95; window | no such measurement | after the CI run | 16.7 ms at scale 1, 33 at 2 |
+| Files, pages | 16, 326 of 326 pages, twice | 16, 326 of 326 pages, twice | all |
+| Page asked for to there: median / p95 / longest | 170.9 / 603.3 / 2386 | 174.2 / 482.9 / 885 (one round 504, one 451) | p95 ≤ 500 ms |
+| Next page to complete view: median / p95 | 150.8 / 397.9 | 207.3 / 537.9 | |
+| Start of the measuring program to the first complete view (another definition for each) | 417 (median) | 706 (median) | |
+| Peak footprint: app, worker, sum | 169, 109, 263 MiB | 188, 57, 345 MiB | ≤ 1 GiB |
+| Frame while scrolling, `1706` and `2303`: median / p95; window | no such measurement | 7.8 / 16.1; 1024 × 643 at scale 1, all the desktop gave, so **the gate for 1920 × 1080 is not shown** | 16.7 ms at scale 1, 33 at 2 |
 
 The app is measured in headless sessions, the new viewer in a real window, so it draws its frames in the same time.
 
 | Windows | `viewer.exe` | `viewer-gtk-win.exe` | Threshold |
 |---|---|---|---|
-| Start to the finished first screen, `1706`; `2303` | after the CI run | after the CI run | |
-| Zoom step to first change; to last change | after the CI run | after the CI run | |
-| Notch to first change: median / p95 | after the CI run | after the CI run | |
-| The pinned corpus: start; Page Down to last change | after the CI run | after the CI run | |
-| Peak working set: viewer, worker, sum | after the CI run | after the CI run | ≤ 1 GiB |
-| Page asked for to there, inside the program: median / p95 / longest | no such measurement | after the CI run | p95 ≤ 500 ms |
-| Frame while scrolling, `1706` and `2303`: median / p95; window | no such measurement | after the CI run | 16.7 ms at scale 1, 33 at 2 |
+| Start to the finished first screen, `1706`; `2303` | 834; 855 | 1103; 883 | |
+| Zoom step to first change; to last change | 78 to 80; 110 to 112 | 159 to 175; 316 to 350 | |
+| Notch to first change: median / p95 | 31.9 / 47.5 | 46.5 / 62.8 | |
+| The pinned corpus: start; Page Down to last change | 912; 77.3 | 848; 95.0 | |
+| Peak working set: viewer, worker, sum | 211, 84, 322 MiB | 195, 84, 323 MiB | ≤ 1 GiB |
+| Page asked for to there, inside the program: median / p95 / longest | no such measurement | 259 / 706 / 1356, 325 pages in 15 files: **over 500** | p95 ≤ 500 ms |
+| Frame while scrolling, `1706` and `2303`: median / p95; window | no such measurement | 18.7 / 30.2; 1920 × 1061 at scale 1: **over 16.7** | 16.7 ms at scale 1, 33 at 2 |
+
+Both tables: run 52212577567 on `45d9a612`, 2026-12-28, before the repairs 30.55 to 30.57. macOS on a virtual M1 with 3 cores, 7 GB, load 5 to 7;
+Windows Server 2025 on 4 shared x86-64 cores without a graphics card. No refusal, no turn over 5 s, every exit code 0. Windows had 15 of the 16 files.
+
+* macOS shows pages as fast as the app does. Next page takes longer (207 against 151 ms); the app has no window to draw in that time.
+* Windows misses both limits on this machine. That shows nothing about a user's machine, but nothing shows that the limits hold there either: a run on
+  a real Windows computer stays open.
+* On Windows the memory of "all children" in this run is wrong for some files (979 MiB for a worker, the same to three decimals in two programs): an old process
+  with the number of a parent that was gone was counted. The table leaves those out; `viewer-timing.py` now asks when a process was made.
 
 ### How to repeat it
 

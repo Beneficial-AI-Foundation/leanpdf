@@ -297,6 +297,7 @@ class Windows:
                 (gdi, "BitBlt", B, [H, I, I, I, I, H, I, I, U]), (gdi, "GdiFlush", B, []),
                 (kernel, "OpenProcess", H, [U, B, U]), (kernel, "CloseHandle", B, [H]),
                 (kernel, "K32GetProcessMemoryInfo", B, [H, P(PROCESS_MEMORY_COUNTERS), U]),
+                (kernel, "GetProcessTimes", B, [H] + [P(C.c_uint64)] * 4),
                 (kernel, "CreateToolhelp32Snapshot", H, [U, U]),
                 (kernel, "Process32FirstW", B, [H, P(PROCESSENTRY32W)]),
                 (kernel, "Process32NextW", B, [H, P(PROCESSENTRY32W)])):
@@ -471,8 +472,21 @@ class Windows:
         self.send(*[INPUT(1, INPUTUNION(ki=KEYBDINPUT(wVk=vk, dwFlags=f))) for vk, f in keys],
                   *[INPUT(1, INPUTUNION(ki=KEYBDINPUT(wVk=vk, dwFlags=f | 2))) for vk, f in reversed(keys)])
 
+    def born(self, pid):
+        """When a process was made, 100 ns; 0 if it does not say."""
+        h = self.kernel.OpenProcess(0x1000, 0, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return 0
+        try:
+            made, gone, kern, user = (C.c_uint64() for _ in range(4))  # FILETIME
+            ok = self.kernel.GetProcessTimes(h, C.byref(made), C.byref(gone), C.byref(kern), C.byref(user))
+            return made.value if ok else 0
+        finally:
+            self.kernel.CloseHandle(h)
+
     def children(self, pid):
-        """(pid, name) of every descendant."""
+        """(pid, name) of every descendant. Windows gives numbers again, and a process keeps the number of a parent that is
+        gone: only one made after its parent is its child."""
         snap = self.kernel.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
         if not snap or snap == C.c_void_p(-1).value:
             self.fail("CreateToolhelp32Snapshot")
@@ -489,7 +503,7 @@ class Windows:
         while todo:
             parent = todo.pop()
             for p, q, name in every:
-                if q == parent and p != pid and p not in [o[0] for o in out]:
+                if q == parent and p != pid and p not in [o[0] for o in out] and self.born(p) >= self.born(parent) > 0:
                     out.append((p, name))
                     todo.append(p)
         return out
