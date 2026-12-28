@@ -59,14 +59,14 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | First page, `Cmd.firstPage` | Home | ⌘↑, Home | built on Linux | 30.13 | `gui.view.pages` |
 | Last page, `Cmd.lastPage` | End | ⌘↓, End | built on Linux | 30.13 | `gui.view.pages` |
 | Page keys: Page Up and Down, Space, arrows; next page at the edge | yes | yes | built on Linux | 30.11 | `gui.view.anchor` |
-| Zoom in, `Cmd.zoomIn` | `+`, `=`, also with Ctrl | ⌘+ | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Zoom in, `Cmd.zoomIn` | `+`, `=`, also with Ctrl | ⌘+ | built on Linux; with Ctrl a step shows after about 93 ms, in Tk after 18 (30.21, [viewer-baseline.md](viewer-baseline.md#where-the-time-goes-1)) | 30.11 | `gui.view.zoom-rotate` |
 | Zoom out, `Cmd.zoomOut` | `-`, also with Ctrl | ⌘− | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Actual size, `Cmd.actualSize` | `0`, Ctrl+0 | ⌘0 | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Fit page, `Cmd.fitPage` | `f` | ⌘9 | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Fit width, `Cmd.fitWidth` | `w` | `w` | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Automatic Zoom and the preset list (50–400 %) | yes | yes | built on Linux | 30.11, 30.13 | `gui.toolbar.fields` |
 | Zoom keeps the point in the window's centre | yes | yes | built on Linux | 30.11 | `gui.view.anchor` |
-| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction (more in a window wider than 2,100 points) | 30.11, N1 | `gui.view.wheel` |
+| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction (more in a window wider than 2,100 points); slower than in Tk while Ctrl is held (30.21) | 30.11, N1 | `gui.view.wheel` |
 | Pinch zoom, live | no | yes | built for macOS (30.16b), about the pointer | 30.33, G5a | `gui.zoom.pinch` |
 | Rotate right, `Cmd.rotateCw` | `r` | ⌘R | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | built on Linux | 30.11 | `gui.view.zoom-rotate` |
@@ -568,8 +568,8 @@ The papers are `arxiv-2201.11903`, `www.ntsb.gov-AIR2201` and `arxiv-2303.08774`
 passes in the Swift app (one new counterpart: `gui-corpus.sh` on macOS, which no row names).
 
 `interleave.sh` overlaps zoom, search, thumbnails, page changes and deep zoom, and checks the memory of the viewer
-and its workers and that every reservation is returned: `gui.budget.interleave`, D. No row names it; it fits 30.15 or
-30.21.
+and its workers and that every reservation is returned: `gui.budget.interleave`, D. 30.21 repeated the scenario from outside, with
+memory only (`SRC/TOOLS/viewer-memory.py --interleave`); there is no case with that name.
 
 ### 2.5 Swift self-tests
 

@@ -1,7 +1,7 @@
 # The existing viewers, measured before `viewer-gtk`
 
-Ledger rows 30.5 (Linux) and 30.5a (macOS and Windows). Row 30.21 puts the new viewer's numbers beside
-these. The comparison is reported and is not a gate, because nothing is replaced; the gates are those of
+Ledger rows 30.5 (Linux) and 30.5a (macOS and Windows). The new viewer's numbers are beside theirs in
+[the last section](#the-new-viewer-beside-the-existing-ones-3021) (row 30.21). The comparison is reported and is not a gate, because nothing is replaced; the gates are those of
 D30 (9) in [progress.md](../../progress.md).
 
 ## Linux: the Tk viewer
@@ -53,7 +53,7 @@ frames to compare with.
 
 ### Scale 2
 
-The Tk viewer was not measured at scale 2. The gate of D30 (9) at that scale is for the new viewer alone.
+The Tk viewer was not measured at scale 2 then; 30.21 did it. The gate of D30 (9) at that scale is for the new viewer alone.
 
 ## The walking skeleton (30.9)
 
@@ -338,11 +338,10 @@ anew for each.
 ## macOS and Windows: how they are measured
 
 The workflow [viewer-timing.yml](../../.github/workflows/viewer-timing.yml) (row 30.5a) builds and measures both on hosted
-runners. It is started by hand (Actions, "Viewer timings", Run workflow) once it is on `main`; before that, a push that
-changes the workflow, `viewer-timing.py` or `macos-corpus.sh` starts it. Each job shows a table in its
+runners, and since 30.21 `viewer-gtk` in the same jobs. It is started by hand (Actions, "Viewer timings", Run workflow) once it is on `main`; before that, a push that
+changes the workflow, `viewer-timing.py`, `macos-corpus.sh`, `gui-times.py` or `timing-table.py` starts it. Each job shows a table in its
 summary and keeps every number as JSON in the artifact `viewer-timing-macos` or `viewer-timing-windows` for 90 days.
-Hosted machines differ from run to run: compare only numbers of the same job. So 30.21 adds `viewer-gtk` to
-these jobs.
+Hosted machines differ from run to run: compare only numbers of the same job.
 
 The corpus here is the pinned subset, 16 files ([pinned.txt](../TOOLS/corpus/pinned.txt)). When a site refuses the
 runner, fewer files are measured and the job gives a warning.
@@ -456,3 +455,177 @@ with menu bar, tool bar, status line and the side bar that the document opens. T
 | Scale 2, 800 %, tiles | 21.8 / 21.8 | 26.4 / 26.5 | 27.6 / 27.9 | 329 / 342 |
 
 The gates hold (16.7 at scale 1, 33 at scale 2), no monitor refusals.
+
+## The new viewer beside the existing ones (30.21)
+
+Rows 30.5 and 30.21. The comparison is reported; the gates are those of D30 (9). Numbers of different machines must not be set beside each other.
+
+### What the user will notice
+
+* **On Linux the first page is there in half the time** (75 to 95 instead of 155 to 170 ms). In a paper with an outline the side bar
+  opens later and moves the page once more, in one of the two papers later than the old viewer is finished (289 instead of 187 ms).
+* **Zooming with the keyboard feels slower**: a step shows after about 93 ms instead of 18 at scale 1, and after 145 instead of 100 at
+  scale 2. The zoom buttons of the tool bar do not have this delay.
+* **Scrolling is smooth in both.** The new viewer answers a notch 6 ms later at scale 1 and 11 ms later at scale 2, less than one picture
+  of a 60 Hz screen. At 800 % on a high-resolution screen it draws about 30 pictures a second.
+* **It needs less memory after zooming and on large documents** (216 to 235 instead of 350 MiB in the mixed session), and about 100 MiB more
+  on a high-resolution screen without zooming.
+* **Rarely, pages come late for a while**: if the text of one page takes long to read and the reader goes on, every following page takes
+  a quarter of a second more until that text is done (one of 81 files).
+
+### Linux
+
+**All gates are met but one: at 800 % and scale 2 the p95 of a frame is 34 ms instead of 33 (median of five runs).**
+
+Measured 2026-12-28 at commit `062f6ad6` with lean-gtk `e7e51ab5`: aarch64 virtual machine, 8 cores, 16 GB, Xvfb without a graphics card. The two
+programs ran in turn. Another project was built on the machine at times: a run began only when other processes had used less than
+0.4 of a core for 20 s, and was thrown away and repeated when they used more than that on average or 2 cores at once. The first round of the
+table seen from outside is from before this rule (load about 1); the second was disturbed and repeated under it. "a (b to c)" is the median of all values and the lowest and highest median of the rounds.
+
+**Seen from outside**, `SRC/TOOLS/viewer-timing.py`, 1920 × 1080 points, continuous view, three rounds of 5 starts with 60 notches each, and three
+rounds of 24 zoom steps (Control with + and −). Times in ms.
+
+| Scale 1 | `viewer`, `1706` | `viewer-gtk`, `1706` | `viewer`, `2303` | `viewer-gtk`, `2303` |
+|---|---|---|---|---|
+| Start to the finished first screen | 187 (186 to 191) | **289** (288 to 293) | 193 (187 to 194) | 198 (186 to 200) |
+| Notch to first change: median; p95 | 2.8 (2.6 to 2.8); 4.2 | **8.5** (8.3 to 8.8); 17.0 | 2.3 (1.2 to 2.9); 4.0 | **8.3** (8.2 to 8.7); 17.4 |
+| Zoom step to first change: median; p95 | 19.5 (18.0 to 20.3); 75.5 | **92.6** (92.6 to 95.4); 116 | 18.2 (18.0 to 19.3); 83.6 | **94.0** (93.1 to 98.1); 119 |
+| Zoom step to last change: median; p95 | 20.1; 75.8 | **109**; 133 | 18.7; 84.0 | **113**; 138 |
+| Peak memory, scrolling: viewer, worker, sum | 105, 58, 163 | 108, 56, 162 | 105, 49, 154 | 123, 49, 172 |
+| Peak memory, zooming: viewer, worker, sum | 185, 71, 255 | 147, 72, 218 | 201, 75, 276 | 162, 75, 238 |
+
+| Scale 2 (3840 × 2160 pixels) | `viewer`, `1706` | `viewer-gtk`, `1706` | `viewer`, `2303` | `viewer-gtk`, `2303` |
+|---|---|---|---|---|
+| Start to the finished first screen | 251 (247 to 253) | **422** (418 to 427) | 259 (257 to 259) | 328 (324 to 331) |
+| Notch to first change: median; p95 | 8.8 (8.7 to 9.1); 14.9 | **19.6** (19.2 to 19.7); 35.5 | 8.8 (8.6 to 8.9); 14.4 | **19.5** (18.7 to 19.9); 37.0 |
+| Zoom step to first change: median; p95 | 98.6 (97.2 to 99.7); 125 | 143 (139 to 144); 179 | 105 (105 to 105); 133 | 147 (146 to 147); 190 |
+| Zoom step to last change: median; p95 | 101; 148 | **165**; 320 | 107; 183 | **171**; 348 |
+| Peak memory, scrolling: viewer, worker, sum | 253, 88, 341 | 360, 85, 445 | 256, 88, 344 | 361, 84, 445 |
+| Peak memory, zooming: viewer, worker, sum | 383, 135, 516 | 389, 120, 508 | 408, 128, 537 | 383, 124, 506 |
+
+Bold: more than 1.5 times the existing viewer. "Finished" is the last change anywhere in the window. The first page is there earlier: at scale 1 after 74 to
+93 ms in `viewer-gtk` and 153 to 171 in `viewer`, the window itself after 30 and 88 (three starts each, not under the rule above). The
+Tk viewer keeps the pictures of zooms it has shown: its first steps take 54 to 86 ms, the ones back 7 to 30.
+
+**The corpus**, 81 files (all that the manifest names; none of the 16 pinned ones is missing), 2,450 pages, 1600 × 1000, continuous, each viewer twice, one
+file at a time: `viewer-corpus.sh`, `gui-corpus.sh --jobs 1 --no-again`. The two numbers are the two passes.
+
+| | `viewer` | `viewer-gtk` | Threshold |
+|---|---|---|---|
+| Files opened, pages displayed | 81, 2,450 | 81, 2,450 | all: **met** |
+| Time to display a page: median | 48 / 48 ms | 40 / 40 ms | |
+| Time to display a page: p95 | 183 / 183 ms | 239 / 241 ms | ≤ 500 ms: **met** |
+| Time to display a page: longest | 1,471 / 1,471 ms | 1,569 / 1,561 ms | |
+| Pages over 500 ms / over 5 s | 13, 14 / 0 | 13, 14 / 0 | none over 5 s: **met** |
+| Peak memory of the viewer: median, largest file | 155, 245 MiB | 97, 220 MiB | ≤ 1 GiB: **met** |
+| Peak memory of the worker, largest file | not taken | 266 MiB | ≤ 1 GiB: **met** |
+| Monitor refusals, crashes | 0, 0 | 0, 0 | 0: **met** |
+| Sessions on three papers | 3 of 3 | 3 of 3 | all: **met** |
+
+"Next page" is not comparable: the Tk driver goes on when the page is there, the other one when its neighbours are drawn too (1.3 and 48 ms).
+
+**The frames of the whole window**, `viewer-gtk-times`, 1920 × 1080 points, tool bar, status line and side bar with the outline, 600 notches 17 ms apart, 15
+down and 15 up, on `1706` ("pages asked": 1,150 notches down through `2303`), five runs each. No monitor refusals. Times in ms, one number for each run.
+
+| Run | Scale | Median | p95 | Longest | p95 of input to frame | Peak memory: viewer, worker (MiB) | Gate for p95 |
+|---|---|---|---|---|---|---|---|
+| Page fit | 1 | 5.7 / 5.7 / 5.6 / 5.8 / 5.6 | 9.4 / 9.4 / 9.3 / 9.4 / 9.8 | 27 | 9.4 / 9.3 / 9.2 / 9.4 / 9.7 | 101, 54 | 16.7: **met** |
+| Page fit | 2 | 14.4 / 14.4 / 13.9 / 13.8 / 14.0 | 22.9 / 23.2 / 22.8 / 22.6 / 23.1 | 44 | 26.7 / 26.7 / 26.6 / 25.1 / 26.5 | 306, 84 | 33: **met** |
+| Page fit, pages asked | 1 | 5.4 / 5.4 / 5.4 / 5.4 / 5.4 | 10.9 / 10.8 / 12.0 / 10.7 / 10.7 | 54 | 10.8 / 10.7 / 11.7 / 10.7 / 10.7 | 176, 71 | 16.7: **met** |
+| Page fit, pages asked | 2 | 15.6 / 15.8 / 16.2 / 15.6 / 16.0 | 27.2 / 26.6 / 27.3 / 26.6 / 27.8 | 63 | 30.3 / 30.2 / 30.9 / 30.2 / 30.7 | 367, 103 | 33: **met** |
+| A whole page selected | 1 | 6.5 / 6.5 / 6.6 / 6.5 / 6.6 | 9.6 / 10.1 / 10.0 / 10.0 / 10.0 | 29 | 9.6 / 10.0 / 10.0 / 10.0 / 10.0 | 113, 54 | 16.7: **met** |
+| A whole page selected | 2 | 16.7 / 16.9 / 16.9 / 16.7 / 17.1 | 26.3 / 25.6 / 25.7 / 25.4 / 26.5 | 48 | 30.1 / 29.8 / 29.8 / 29.6 / 29.9 | 306, 83 | 33: **met** |
+| 100 highlights and 30 notes a page | 1 | 7.9 / 7.9 / 7.8 / 8.0 / 7.9 | 11.2 / 11.1 / 11.2 / 11.3 / 11.3 | 31 | 11.2 / 11.1 / 11.2 / 11.3 / 11.2 | 111, 55 | 16.7: **met** |
+| 100 highlights and 30 notes a page | 2 | 20.3 / 20.7 / 20.8 / 21.0 / 20.9 | 29.0 / 29.3 / 30.7 / 29.3 / 30.0 | 56 | 33.1 / 33.8 / 34.9 / 33.5 / 34.2 | 349, 83 | 33: **met** |
+| Thumbnails open | 1 | 4.8 / 5.5 / 5.6 / 5.5 / 5.2 | 10.3 / 9.8 / 10.2 / 10.1 / 9.5 | 28 | 10.3 / 9.8 / 10.2 / 10.0 / 9.5 | 105, 54 | 16.7: **met** |
+| Thumbnails open | 2 | 14.2 / 14.1 / 13.7 / 14.2 / 14.6 | 24.6 / 24.8 / 24.3 / 24.6 / 25.2 | 43 | 28.5 / 28.7 / 28.3 / 28.7 / 29.7 | 306, 84 | 33: **met** |
+| 800 %, tiles | 1 | 8.2 / 8.2 / 7.9 / 8.0 / 8.4 | 11.4 / 11.5 / 9.5 / 9.7 / 11.3 | 30 | 14.1 / 14.2 / 13.1 / 13.1 / 13.5 | 236, 165 | 16.7: **met** |
+| 800 %, tiles | 2 | 31.6 / 32.9 / 30.9 / 30.8 / 32.0 | 34.0 / 39.6 / 33.1 / 32.7 / 36.0 | 60 | 33.3 / 38.9 / 32.6 / 32.1 / 35.3 | 508, 161 | 33: **missed** in 4 of 5 |
+
+Selection and marks at 800 % and scale 2 were over the gate before (34.2 and 64.2, sections above) and were not measured again.
+
+**A mixed session**, the scenario of `interleave.sh` with real keys and pointer (`SRC/TOOLS/viewer-memory.py --interleave`), `1706`, three runs each: zoom, search,
+thumbnails and page changes that overlap, then 600 and 800 %.
+
+| Peak memory in MiB | `viewer` | `viewer-gtk` | Ceiling |
+|---|---|---|---|
+| Viewer | 350 / 351 / 350 | 216 / 235 / 231 | 1024 |
+| Worker | 167 / 167 / 167 | 158 / 157 / 157 | 512 |
+| Both at one moment | 518 / 519 / 518 | 373 / 392 / 388 | |
+
+`interleave.sh` itself, which also looks into the Tk viewer's pools, passes as before (tiles 504, page pictures 172.6 of 352 MiB). It has no counterpart for the new viewer.
+
+**A long session**, the wheel for 10 minutes over `www.ntsb.gov-AAR0701` (173 pages), 1920 × 1080, `viewer-memory.py --scroll 10`:
+
+| MiB | `viewer` | `viewer-gtk` |
+|---|---|---|
+| Viewer, minute 1; minute 10 (six readings each, lowest to highest) | 249 to 280; 247 to 277 | 79 to 80; 75 to 103 |
+| Viewer, at rest at the end | 243 | 75 |
+| Peak: viewer, worker, both at one moment | 325, 59, 376 | 189, 58, 243 |
+
+**Neither grows.** The document asks to be shown page by page, so the wheel turned pages, through the whole report and back about 15 times, one run
+each. Other work ran on the machine in that time, which changes times and hardly memory.
+
+**At rest** the new viewer woke 8 times in the last 5 s of 12 idle ones (row 30.28 counted 8 to 9). A picture was drawn 1 to 36 ms after its answer, few in each run.
+
+### Where the time goes
+
+| What | Cause | Whose |
+|---|---|---|
+| **Zoom with Control held**, 93 instead of 18 ms | While Control is down, the pages are covered with a grid of about 2,000 invisible views, because lean-gtk does not tell a view where the pointer is when the wheel turns (`cells`, `Gui/Canvas/Draw.lean`; need N1). Pressing Control costs a frame of 14 to 20 ms in which nothing changes; a step with it held 28 ms, the same step from the tool bar 2.4 ms. `perf`: 90 % of the time is lean-gtk comparing, measuring and placing the tree | lean-gtk: N1. Until then ours: fewer cells, or none before the first turn of the wheel |
+| **Start of a paper with an outline**, 289 instead of 187 ms | The outline is asked for with the priority of the neighbour pages and after them (`Gui/Side.lean:75`), so the side bar opens only when these are drawn, and the page moves. In `2303` these are drawn sooner | ours: ask before the neighbours |
+| **A notch**, 8.5 instead of 2.8 ms | Every frame paints the whole window: `Surface.clampTo` 22 % (44 at 800 % and scale 2), `SolidRow.loop` 8 (17), `PixelFormat.Fast.loop` 7 (9), `memcpy` 7 (6). `clampTo` is called for each colour of each pixel, also of opaque ones. The path that only moves the old picture (`PageShift.lean`) needs the pages to be alone in the window. Tk moves the canvas | lean-gtk: `Graphics/Surface.lean`, `Graphics/Fast/SolidRow.lean`, `Graphics/Fast/PageShift.lean` |
+| **800 % at scale 2**, p95 33 to 40 ms | The same; the page fills the whole canvas there. 30.11 measured 26.4 to 26.5 with the same shares in `perf`; why it is more now was not found | lean-gtk |
+| **p95 of the corpus**, 241 instead of 183 ms | One file, `arxiv-1303.5076`; without it 177 and 171. When the pages rest, their text is asked for (`rested`, `Gui/Overlay/Text.lean:174`), and nothing drops that request when the reader goes on. The text of page 3 takes long; each new page waits the 250 ms after which a worker may be stopped (`preemptMs`, `Worker/Client.lean:471`), the worker is killed, a new one started, and the request queued again (`Client.lean:641`): over 30 workers in one pass | ours: drop the request with its page |
+| **Memory at scale 2**, 360 instead of 253 MiB | Not taken apart. Two shared blocks of the size of the window are 63 MiB of it | open |
+
+### macOS and Windows
+
+`viewer-timing.yml` measures the new viewer in the same job as the existing one, on the same machine and in turn. **On these shared machines only the
+comparison of the two viewers counts, not the absolute numbers**: the first run on macOS had a load of 8 to 19 on 3 cores. What can be judged there:
+
+* Yes: every file opens and every page comes, no turn over 5 s, no refusals, the exit code, and peak memory up to 1 GiB. The job fails when
+  one of these fails, except the memory of `viewer-gtk`, which is only printed.
+* Only as an indication: p95 to display ≤ 500 ms and the frame times. If they hold there, they hold on a user's machine of that kind. If they are missed, that
+  shows nothing by itself: the existing app missed 500 ms there too. The tables print "yes" or "NO", and the job does not fail for it.
+* The gate at 1920 × 1080 needs a window of that size. The runner's desktop may be smaller; the log says what the window got.
+
+`LeanPdfGtkSmoke` and `viewer-gtk-win-smoke.exe` are the viewer unchanged, with its host, monitor and worker, and a meter around its window
+(`GuiTests/WindowTimes.lean`, run by `SRC/TOOLS/gui-times.py`). A frame there lasts from the wake-up of the program to the return of the call that gave the picture to the
+system; when it is on the screen, nobody says.
+
+| macOS, the pinned corpus | `LeanPdf.app` | `viewer-gtk` | Threshold |
+|---|---|---|---|
+| Files, pages | after the CI run | after the CI run | all |
+| Page asked for to there: median / p95 / longest | after the CI run | after the CI run | p95 ≤ 500 ms |
+| Next page to complete view: median / p95 | after the CI run | after the CI run | |
+| Start of the measuring program to the first complete view (another definition for each) | after the CI run | after the CI run | |
+| Peak footprint: app, worker, sum | after the CI run | after the CI run | ≤ 1 GiB |
+| Frame while scrolling, `1706` and `2303`: median / p95; window | no such measurement | after the CI run | 16.7 ms at scale 1, 33 at 2 |
+
+The app is measured in headless sessions, the new viewer in a real window, so it draws its frames in the same time.
+
+| Windows | `viewer.exe` | `viewer-gtk-win.exe` | Threshold |
+|---|---|---|---|
+| Start to the finished first screen, `1706`; `2303` | after the CI run | after the CI run | |
+| Zoom step to first change; to last change | after the CI run | after the CI run | |
+| Notch to first change: median / p95 | after the CI run | after the CI run | |
+| The pinned corpus: start; Page Down to last change | after the CI run | after the CI run | |
+| Peak working set: viewer, worker, sum | after the CI run | after the CI run | ≤ 1 GiB |
+| Page asked for to there, inside the program: median / p95 / longest | no such measurement | after the CI run | p95 ≤ 500 ms |
+| Frame while scrolling, `1706` and `2303`: median / p95; window | no such measurement | after the CI run | 16.7 ms at scale 1, 33 at 2 |
+
+### How to repeat it
+
+The two programs in turn, one at a time, on a quiet machine:
+
+```
+python3 -I SRC/TOOLS/viewer-timing.py --runs 5 --steps 60 --json a-1.json PROGRAM FILE...
+python3 -I SRC/TOOLS/viewer-timing.py --runs 1 --steps 0 --zooms 24 --json b-1.json PROGRAM FILE...
+python3 -I SRC/TOOLS/timing-table.py a-*.json      # and b-*.json by themselves
+python3 -I SRC/TOOLS/viewer-memory.py --interleave PROGRAM FILE
+python3 -I SRC/TOOLS/viewer-memory.py --scroll 10 PROGRAM FILE
+```
+
+For scale 2: `--size 3840x2160 --scale 2` and `--geometry 3840x2160` for `viewer`, which counts in pixels, or `--geometry 1920x1080` for `viewer-gtk`, which
+counts in points. `Xvfb -dpi` alone leaves `viewer-gtk` at scale 1, because lean-gtk takes the scale from the monitor's size in millimetres. `--scale` sets both.
