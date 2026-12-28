@@ -2,7 +2,7 @@
 
 Ledger task 30.3, Phase 30 of [progress.md](../../progress.md), Decision D30. Written 2026-12-26.
 
-LeanPDF plans a second viewer, `viewer-gtk`, on
+LeanPDF has a second viewer as a preview, [`viewer-gtk`](viewer-gtk.md), on
 [lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk). This document says what that viewer
 needs from lean-gtk, what is there at the commit we pin, how we will test it, and what we do without it.
 It is for the developers of lean-gtk and for later agents of this repository. Nothing here is built in
@@ -10,12 +10,14 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 
 **How to read it**
 
+* **Update, 2026-12-28 (30.25):** the pin is `e85bc076`. The summary below says what is met there. The sections after it are mostly as they were
+  written for the first pin, and their word "not met" is about that one, unless they say otherwise.
 * **Update, 2026-12-26 (30.6):** the pin is now `28c5ac5`, with pull requests #27–#30 and #34–#37 merged. So G4a and G4b
   are met, the second half of G4h too (an open menu stays open, a sent shortcut no longer ends the program), and N8.
   The rest of this document describes the commit it was read at.
 * It was read at lean-gtk `55d37cb` (2026-12-24, its `main`). Paths such as `LeanGtk/…`, `c/…`, `docs/…` and
   `scripts/…` are in lean-gtk at that commit. Paths that start with `SRC/` are in this repository.
-* **Everything was established by reading.** Nothing was built or run for this document. "Met" means met
+* **The first version was established by reading.** Nothing was built or run for it. "Met" means met
   by the source. Our own run of the acceptance test decides.
 * Issue and pull request states are those of 2026-12-26. All those named here were open.
 * **We do not call `Driver.run`.** `viewer-gtk` fills the records `XHost.Ops` (`LeanGtk/Backend/X11/Host.lean:32`),
@@ -36,14 +38,14 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G3 | Late answer to an application effect | met at `1a8751e4`, used since 30.28 | [#40](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/40) | a timer of 250 ms beside it | 30.9, 30.14, then 30.28 |
 | G4a | macOS: start from an app bundle | met since `28c5ac5` | [PR #35](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/35) | none | 30.16 |
 | G4b | macOS: title and size bounds follow the view | met since `28c5ac5` | [PR #27](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/27) | none for the title | 30.16 |
-| G4c | macOS: full screen | not met | [#41](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/41) | none | 30.30 |
-| G4d | macOS: files dropped on the window | not met | [#42](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/42) | Open command | 30.31 |
+| G4c | macOS: full screen | met, used since 30.16b, not tried by hand | [#41](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/41) | none | 30.30 |
+| G4d | macOS: files dropped on the window | met, used since 30.16b, not tried by hand | [#42](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/42) | Open command | 30.31 |
 | G4e | macOS: files opened from Finder and the Dock | **met** at our pin (built in 30.34), but a refused name is not told | [#24](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/24) | command line, Open command | 30.34 |
-| G4f | macOS: input methods | not met | [#43](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/43) | paste | 30.32 |
-| G4g | macOS: application menu | not met | [#33](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/33) | About and Quit in our own menus | 30.35 |
-| G4h | macOS: menu shortcuts as key equivalents, a menu that stays open | not met | key equivalents: none; [PR #36](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/36), [PR #37](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/37) | shortcuts work through the key route | 30.16 |
-| G4i | System file dialogs from a menu choice, with a filter; on Linux too | partly | [#26](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/26) | key or button; in-window chooser | 30.37 |
-| G5a | Pinch gesture | not met | [#45](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/45) | zoom keys and buttons | 30.33 |
+| G4f | macOS: input methods | built there, never tried by us with an input method | [#43](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/43) | paste | 30.32 |
+| G4g | macOS: application menu | met, used since 30.16b, not tried by hand | [#33](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/33) | About and Quit in our own menus | 30.35 |
+| G4h | macOS: menu shortcuts as key equivalents, a menu that stays open | the second half is met since `28c5ac5`, the first is not. A choice can be lost while frames are drawn: [#54](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/54) | key equivalents: none; [PR #36](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/36), [PR #37](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/37) | shortcuts work through the key route | 30.16 |
+| G4i | System file dialogs from a menu choice, with a filter; on Linux too | met on macOS and Windows, used since 30.16b and 30.17b; not on Linux | [#26](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/26) | key or button; in-window chooser | 30.37 |
+| G5a | Pinch gesture | met on macOS, used since 30.16b, not tried on a trackpad | [#45](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/45) | zoom keys and buttons | 30.33 |
 | G5b | Fine scrolling on two axes | met on macOS and Windows, not on X11 | none | 48-unit steps, animated | 30.11 |
 | G6a | The scale of the window | met since the pin `9ee19493` (lean-gtk PR #46) | [#44](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/44) | not needed any more | 30.29, done on Linux |
 | G6b | Pointer shapes | met since the pin `9ee19493` (lean-gtk PR #46) | [#31](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/31) | none | 30.36, done on Linux |
@@ -58,7 +60,7 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G9c | Transport primitives usable by another host | not met | none | full: our own `@[extern]`s | 30.8, 30.16, 30.17 |
 | G10 | Packaging | Windows partly, macOS and Linux not met | none | full: our own scripts | 30.16, 30.22 |
 
-What blocks what: G2 can stop the phase (30.9). No other unmet requirement stops a
+What blocked what: G2 could have stopped the phase (30.9), and did not. No other unmet requirement stops a
 row other than the one that picks it up.
 
 Needs that G1–G10 do not cover are in [the last section](#not-in-g1g10). The first of them, the wheel
