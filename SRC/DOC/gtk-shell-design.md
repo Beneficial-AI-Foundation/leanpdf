@@ -692,8 +692,10 @@ for such programs (`Inside` in Appendix C).
 
 ### 9.3 `privileged_after_gesture`
 
-**Clipboard.** Every clipboard write that reaches the host is the program's own guarded command, with a
-token the window's ledger recorded within the activation window. To get from "recorded" to "a genuine key
+**Clipboard.** Every clipboard write that reaches the host is a guarded command, with a
+token the window's ledger recorded within the activation window: the program's own, or, since lean-gtk's #52 (30.54), the
+copy or cut of a text field, which goes through the same check (`field_copy_gate`). A paste into a field is a read, which has no
+check of a token; only the key in the field asks for it (`field_paste_private`). To get from "recorded" to "a genuine key
 or pointer event", `activation_trace` needs the ledger to be `Activation.replay` of the window's history.
 lean-gtk states this for neither runtime over a whole run (`docs/property-map.md:68`); it has the step for
 one input of the single-window runtime (`host_activation`). So the X11 text carries it as a hypothesis, and the

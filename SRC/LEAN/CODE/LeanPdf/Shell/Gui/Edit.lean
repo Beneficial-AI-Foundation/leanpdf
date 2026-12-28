@@ -60,7 +60,7 @@ def act (m : Msg) (s : State) : Step Part :=
   | .showAll => showAll e
   | .note position => andThen (settled s e) (addNote s · position)
   | .noteEvent ev => noteStep s e ev
-  | .noteText text => .same (noteTyped s e text)
+  | .noteText text => if tooLong e.noteText text then .say e tooLongText else .same (noteTyped s e text)
   | .noteTap => if 2 ≤ s.clicks.count then noteStep s e .doubleClick else .same e
   | .noteScroll d =>
     let most := ((noteBox s).bind fun b => (shownNote s b).map fun (_, h) => h - (noteTextBox b).h).getD 0
@@ -76,7 +76,9 @@ def act (m : Msg) (s : State) : Step Part :=
   | .deselect => .same { e with selected := none, ui := { e.ui with picker := false } }
   | .highlightPop x y drag => highlightPop e x y drag
   | .editorPop x y drag => editorPop e x y drag
-  | .boxText text => .same { e with box := e.box.map ({ · with text }) }
+  | .boxText text => match e.box with
+    | some b => if tooLong b.text text then .say e tooLongText else .same { e with box := some { b with text } }
+    | none => .same e
   | .commitBox => commitBox s e
   | .storeOpen => storeOpen s e
   | .imported marks => put e marks

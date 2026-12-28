@@ -113,10 +113,11 @@ def find (s : State) (o : Part) : Find → Step Part
     else { part := { o with findOpen := true, findFrom := if o.findOpen then o.findFrom else s.canvas.page }
            send := [.opening .find, .chrome (.typeIn .find)] }
   | .edit text =>
-    let t := { o with findText := text }.asks
-    if t.query.isEmpty || s.pages.isEmpty then .same t
-    else if t.query == o.query then .same t
-    else seek s t t.findFrom none true (typed := true)
+    let t := { o with findText := Chrome.kept text }.asks
+    let r : Step Part := if t.query.isEmpty || s.pages.isEmpty then .same t
+      else if t.query == o.query then .same t
+      else seek s t t.findFrom none true (typed := true)
+    { r with send := ((Chrome.cutNote text).toList.map fun note => .chrome (.status note)) ++ r.send }
   | .next => seekNext s o true
   | .prev => seekNext s o false
   | .stop => .same { o.unsought with findOpen := false }

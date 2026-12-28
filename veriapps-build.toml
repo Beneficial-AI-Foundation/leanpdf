@@ -22,7 +22,7 @@ steps = [
   "mkdir -p /build/jpeg2000 /build/jbig2 /build/lean-gtk",
   "tar -xzf /deps/jpeg2000/jpeg2000-lean-666bc41e3260dcef32dc6b936a65f91e14e9c16c.tar.gz -C /build/jpeg2000 --strip-components=1",
   "tar -xzf /deps/jbig2/lean-jbig2-39235238dc2881b75badc955aabc01d11b353d8d.tar.gz -C /build/jbig2 --strip-components=1",
-  "tar -xzf /deps/lean-gtk/lean-gtk-e7e51ab59d2b9b30574e7addd571bcdeb3fcfa55.tar.gz -C /build/lean-gtk --strip-components=1",
+  "tar -xzf /deps/lean-gtk/lean-gtk-e85bc0769f007d3acd5a86ea3a48620e85eecd41.tar.gz -C /build/lean-gtk --strip-components=1",
   "rm -rf /build/tcl/pkgs/*",
   "cd /build/tcl/unix && ./configure --prefix=/build/tcltk --disable-zipfs --without-system-libtommath && make && make install",
   "cd /build/tk/unix && ./configure --prefix=/build/tcltk --with-tcl=/build/tcltk/lib --disable-zipfs --enable-xft && make && make install",
@@ -55,9 +55,9 @@ sha256 = "66aacb8d03db077e35cbd067331f7196cbfd20ae21186c2f2c15c6c0bc636618"
 
 [[source]]                  # for the specs and proofs about the lean-gtk viewer; no program of this release contains it
 name = "lean-gtk"
-version = "e7e51ab59d2b9b30574e7addd571bcdeb3fcfa55"
-file = "lean-gtk-e7e51ab59d2b9b30574e7addd571bcdeb3fcfa55.tar.gz"
-sha256 = "f8dc99b5307b7bd1c8d833389edc1e5b0aecfeac4dc029bf64732e62b1129eb6"
+version = "e85bc0769f007d3acd5a86ea3a48620e85eecd41"
+file = "lean-gtk-e85bc0769f007d3acd5a86ea3a48620e85eecd41.tar.gz"
+sha256 = "5f4ef482f985a459a56035dea928b079127784fa7a5dcc90f44c86a31da95956"
 
 [[source]]
 name = "tcl"

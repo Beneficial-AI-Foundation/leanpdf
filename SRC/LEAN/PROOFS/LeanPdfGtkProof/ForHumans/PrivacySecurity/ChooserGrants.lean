@@ -287,4 +287,19 @@ theorem chooser_grant_is_selection : LeanPdfSpec.chooser_grant_is_selection := b
       (effect_ops (n := 0) (asks := False) (allow := fun a => tells fx = some a) session fx fun _ h => h) hr).2.2 _ ha
     exact (answer_app fx).trans h
 
+/-- **A text that comes into a text field states no answer**, whether it is typed or pasted from another program: not
+in the page field, the go-to bar, the find bar, a note, an added text, nor in the name of the chooser. lean-gtk gives
+the program a paste only as such a change (its `field_paste_once`), so it opens and saves nothing before the user
+confirms (part (1) of `chooser_grant_is_selection`). -/
+theorem field_text_states_nothing (text : String) :
+    ∀ m ∈ ([.chrome (.page (.edit text)), .chrome (.goto (.edit text)), .overlay (.find (.edit text)),
+      .edit (.noteText text), .edit (.boxText text), .files (.chooser (.edit text))] : List Msg), StatesNothing m := by
+  intro m h
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl
+  iterate 5 exact quiet_nothing rfl
+  refine nothing fun s c h => ?_
+  obtain ⟨_, _, -, ⟨-, h⟩, -⟩ := h
+  rcases h with h | ⟨_, _, h, -⟩ <;> cases h
+
 end LeanPdf.Proofs

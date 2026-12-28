@@ -526,8 +526,8 @@ open Chrome
 
 section
 
-/-- `paste`: what follows names no file. -/
-theorem h_paste (s f t) : Ok (paste s f t) := by unfold paste; calm_ok
+/-- `Chrome.edited`: what follows names no file. -/
+theorem h_edited (s c t) : Ok (edited s c t) := by unfold edited; calm_ok
 /-- `Chrome.goto`: what follows names no file. -/
 theorem h_goto (s p t) : Ok (Chrome.goto s p t) := by unfold Chrome.goto; calm_ok
 
@@ -602,7 +602,7 @@ theorem h_pressed (s p b a) : Ok (Chrome.pressed s p b a) := by unfold Chrome.pr
 theorem h_fill (c : Part) (on) : Ok (c.fill on) := by unfold Part.fill; calm_ok
 /-- Every message to the chrome; the log of the files is one, but it is only shown. -/
 theorem h_update (m s) : Ok (Chrome.update m s) := by
-  unfold Chrome.update; calm_ok [h_paste, h_goto, h_choose, h_pressed, h_fill]
+  unfold Chrome.update; calm_ok [h_edited, h_goto, h_choose, h_pressed, h_fill]
 /-- `Chrome.notice`: what follows names no file. -/
 theorem h_notice (n s) : Ok (Chrome.notice n s) := by unfold Chrome.notice; calm_ok
 /-- `Chrome.answer`: what follows names no file. -/

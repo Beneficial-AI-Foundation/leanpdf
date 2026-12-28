@@ -149,11 +149,17 @@ def accept (d : Drive) (m : Machine) : Test Unit := do
       if let .clipboardWrite _ text := r.command then d.copied.modify (·.push text)
     if let some code := out.exit then d.ended.set (some code)
 
-/-- Gives the toolkit one input. -/
+/-- Gives the toolkit one input. A text field that asks for the text of the clipboard then gets it, as from the window
+system. -/
 def send (d : Drive) (input : LeanGtk.Windows.Input Msg Reply) : Test Unit := do
   if (← d.ended.get).isSome then return
-  let m ← d.machine.get
-  d.accept (← given "a round of the toolkit" (LeanGtk.Headless.Multi.send d.program m input))
+  let m ← given "a round of the toolkit" (LeanGtk.Headless.Multi.send d.program (← d.machine.get) input)
+  d.accept m
+  for paste in m.pastes do
+    d.accept (← given "a paste" (LeanGtk.Headless.Multi.send d.program (← d.machine.get) paste))
+
+/-- **Another program puts a text on the clipboard.** -/
+def lends (d : Drive) (text : String) : IO Unit := d.machine.modify ({ · with clipboard := some text })
 
 /-- Carries out all effects that wait, and those that follow from them. -/
 def settle (d : Drive) : Test Unit := do
@@ -371,7 +377,7 @@ def dropAt (d : Drive) (paths : List String) (x y : Int) : Test Bool := do
     unless machine.busy do break
     let (next, output) := LeanGtk.Windows.resume d.program machine .ordinary
     machine := next
-    d.accept { machine, steps := #[{ output, surfaces := #[] }] }
+    d.accept { m with machine, steps := #[{ output, surfaces := #[] }] }
   d.elapse 40
   return true
 

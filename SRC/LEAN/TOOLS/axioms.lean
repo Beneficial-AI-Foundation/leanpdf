@@ -2387,5 +2387,6 @@ example : LeanPdfSpec.viewer_file_requests_allowed := LeanPdf.Proofs.viewer_file
 #print axioms LeanPdf.Proofs.viewer_effects_monitored
 #print axioms LeanPdf.Proofs.privileged_after_gesture
 #print axioms LeanPdf.Proofs.chooser_grant_is_selection
+#print axioms LeanPdf.Proofs.field_text_states_nothing
 #print axioms LeanPdf.Proofs.panel_scene_eq_log
 #print axioms LeanPdf.Proofs.viewer_file_requests_allowed
