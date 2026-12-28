@@ -18,7 +18,7 @@ def FreshGesture (lim : LeanGtk.Limits) (ledger : LeanGtk.Activation.State) (tok
   ∃ time, ledger.Recorded token time ∧ time ≤ ledger.now ∧ ledger.now ≤ time + lim.activationWindow
 
 /-- Every protected action that a step of lean-gtk's X11 runtime accepts, given out at once or kept for the clipboard, is
-the program's own command with the token of a fresh gesture in the same window. `before` is the state before the step
+a command with this same action and the token of a fresh gesture in the same window. `before` is the state before the step
 and `judging` the one after its input came in, by which the step judges. A request for the
 clipboard that waited already before the step is not judged again. -/
 def ActsAfterGesture (p : LeanGtk.Program State Msg Fx Reply) {lim : LeanGtk.Limits}
@@ -39,7 +39,8 @@ protects some actions: writing to the clipboard, and also notifications, the sys
 window and its own way to open an address. On Linux the viewer uses only the first. On macOS and Windows it uses the first
 and, of the system's dialogs, the panels to open and to save a file.
 (1) On Linux, in every step of the toolkit's runtime: a protected action that is accepted is the viewer's own
-command, and it carries the token of a gesture, a key press or a click, which the ledger of that window has noted a
+command, or the copy or cut that a text field of lean-gtk does itself when the user presses the key for it. Either way it
+carries the token of a gesture, a key press or a click, which the ledger of that window has noted a
 short time ago. If that ledger is the result of the window's history of events, then this token was
 given out for a real event of the history.
 (2) The same on macOS and Windows, for the viewer as it runs there, up to "the ledger has noted". So a panel is asked for
@@ -49,7 +50,10 @@ while it is open, and only an address that the viewer accepts. This way has NO c
 that the monitor allows each yes only once is another theorem (`web_address_confirmed`).
 (4) The viewer never asks for one of the other protected actions: on Linux for nothing but the clipboard, on macOS and
 Windows besides only for a panel to open or to save one file, never for one that chooses a folder.
-Trusted, or not proved: that the ledger is the result of the window's history (lean-gtk proves it for single steps
+NOT covered: reading the clipboard, which lean-gtk does not protect. Its text fields read it when the user presses the key
+for paste.
+Trusted, or not proved: that a text field asks for a copy or cut only at that key, and only for the text selected in it
+(lean-gtk proves it, `field_keys_same`, `field_copy_once`, `field_cut_once`); that the ledger is the result of the window's history (lean-gtk proves it for single steps
 but not for a whole run, so it is a condition in (1) and left out in (2)); that lean-gtk sends the message of
 a button only when the user clicks it, or presses Return or Space while the keyboard is on it, or on macOS and Windows when an
 assistive program such as VoiceOver or Narrator presses it, and tells of a choice in the menu bar of macOS as a gesture only
