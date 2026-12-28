@@ -110,6 +110,9 @@ structure Step where
   done : Seen → Seen → Bool
   /-- The system may refuse it: then it is told, and is no failure. -/
   mayMiss : Bool := false
+  /-- How often it is played again when nothing came of it, as a user would do. lean-gtk drops a choice in the menu bar
+  when a frame has given the menus a new revision meanwhile (lean-gtk #54, row 30.46). Each time is told. -/
+  again : Nat := 0
 
 /-- The row of the menus whose title begins like this, chosen with the mouse; nothing if there is none that can be
 used. -/
@@ -151,7 +154,7 @@ def steps : List Step := [
   { name := "a letter is typed there", play := fun _ => key 0 "a", done := fun a b => b.frames > a.frames },
   { name := "Escape closes the bar", play := fun _ => key 53 "\x1b", done := fun a b => b.frames > a.frames },
   { name := "the row Zoom out of the menu bar zooms", play := row "Zoom out"
-    done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
+    done := fun a b => b.pictures > a.pictures && b.frames > a.frames, again := 3 },
   { name := "a pinch zooms"
     play := fun s =>
       let pinch (phase : Nat) (change : Int) := record 22 (code := phase) (x := s.size.1 / 2) (y := s.size.2 / 2) (dx := change)
@@ -182,6 +185,8 @@ structure Script where
   since : Nat := 0
   /-- The step under way has played its records. -/
   played : Bool := false
+  /-- How often the step under way was played again. -/
+  repeated : Nat := 0
   /-- Steps that did not come to their end. -/
   failed : Nat := 0
   /-- The request to close was played. -/
@@ -194,6 +199,9 @@ def rest : Nat := 300000000
 
 /-- How long a step may take, ns. -/
 def patience : Nat := 20000000000
+
+/-- After this time without success a step with `Step.again` is played once more, ns. -/
+def retry : Nat := 4000000000
 
 /-- The next move at the time `now`: the record to play, a line to print, and the script after it. -/
 def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × Script :=
@@ -215,12 +223,16 @@ def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × 
       let time := (now - s.since) / 1000000
       if step.done s.before s.seen then
         (none, some s!"ok      {step.name} ({time} ms, frame {s.seen.frames})",
-          { s with steps := more, since := now, played := false })
+          { s with steps := more, since := now, played := false, repeated := 0 })
+      else if s.repeated < step.again && now > s.since + (s.repeated + 1) * retry && now ≥ s.seen.last + rest then
+        let records := step.play s.seen
+        (records.head?, some s!"LOST    {step.name}: nothing after {time} ms (menus {s.before.menus.1} to \
+          {s.seen.menus.1}); played again", { s with queue := records.drop 1, repeated := s.repeated + 1 })
       else if now > s.since + patience then
         (none, some s!"{if step.mayMiss then "NOT SEEN" else "FAILED "} {step.name}: not seen within {time} ms \
           (frames {s.before.frames} to {s.seen.frames}, menus {s.before.menus.1} to {s.seen.menus.1}, \
           {(step.play s.before).length} records)",
-          { s with steps := more, since := now, played := false, failed := s.failed + if step.mayMiss then 0 else 1 })
+          { s with steps := more, since := now, played := false, repeated := 0, failed := s.failed + if step.mayMiss then 0 else 1 })
       else (none, none, s)
 
 /-- Writes down what was seen. -/
