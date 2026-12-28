@@ -13,10 +13,21 @@ reverse-Lamport review of commit `507d955`: every claim is reduced to what its t
 each gap is listed under "Close the stated proof gaps" (§5) with the statement that would close
 it ([review-2-statements.md](review-2-statements.md)). Phase 19 updated the evidence for the
 45 primary specs of that day and the three-library layout on 2026-12-15 (since 2026-12-27
-[specs.csv](../../specs.csv) has 50: five are about the additional viewer on lean-gtk). Revised
+[specs.csv](../../specs.csv) has 50: six are about the additional viewer on lean-gtk). Revised
 2026-12-24 (task 29.26) for Phase 29: the work allowances, the decoders' limits, both viewers
 opening and saving through the worker, and which claims are proven, enforced, measured or
-contained.
+contained. Revised 2026-12-28 (task 30.25) for Phase 30: what holds for the additional viewer on lean-gtk
+([viewer-gtk.md](viewer-gtk.md)), a preview that is in no release yet.
+
+**The builds.** Where this document says "the viewers" or "both viewers" it means the two that are released:
+
+| Build | Systems | Window | Effects go through the reference monitor (§2.6) |
+|---|---|---|---|
+| Tk viewer, `viewer` | Linux, Windows (macOS from source) | Tcl/Tk behind our C shim | yes |
+| macOS app, `LeanPdf.app` | macOS | Swift and AppKit, calling the core through a C API | **no**: Swift code, checked by scans and tests |
+| Preview, `viewer-gtk` | Linux (X11), macOS, Windows | lean-gtk, written in Lean, over small C shims | yes |
+
+All three use the same core (§2.2) and the same confined worker (§2.4).
 
 Words used below. **Proven**: a Lean theorem states it, under the hypotheses named.
 **Enforced**: a check in CI fails when it does not hold. **Measured** or **tested**: seen on the
@@ -395,8 +406,8 @@ byte-equal to in-process rendering through the confined worker.
   client's deadline kill is the bound on time.
 * Descriptors inherited from the parent stay usable; the client passes only
   stdin/stdout/stderr.
-* The GUI process itself (Tk or AppKit, our C, clipboard, file writes) is not
-  sandboxed (item 7 below; the macOS app is signed ad hoc with no entitlements, so no App
+* The GUI process itself (Tk, AppKit or lean-gtk, the C under it, clipboard, file writes) is not
+  sandboxed in any build (item 7 below; the macOS app is signed ad hoc with no entitlements, so no App
   Sandbox either). What it still does with untrusted bytes is listed next. When the worker stops, the
   viewer shows its mapped exit reason.
 * On macOS the memory ceiling is the worker's own watchdog thread and nothing else, because the kernel
@@ -434,6 +445,18 @@ Three programs are different on purpose. `viewer-dev`, a development build that 
 own process when there is no worker, and says so in its status line. `viewer-test` holds the smoke hooks.
 The inspector (`inspect`) is a command-line tool that parses and renders in its own process, without a
 sandbox and without a deadline.
+
+**The preview on lean-gtk** (`viewer-gtk`, the same on Linux, macOS and Windows) uses the same worker with the same limits, the
+same client for its answers and the same 20 s deadlines. It ends at the start when it has no worker, and opens nothing when the worker cannot
+confine itself. Its test cases kill and stall the worker, and CI runs them on all three systems (`gui.work.*`,
+`gui.open.stall`, `gui.save.stall`). What its GUI process does with untrusted bytes is the list above for the Tk viewer, with two differences:
+
+* **Fonts.** At every start, not only for the font report, lean-gtk parses up to eight font files in the GUI process, for the window's own
+  text. They come from the system's folders and from `LEANPDF_FONT_DIR`, never from a document.
+* **Text of the document** in titles, outline and file names is laid out and drawn by lean-gtk, in Lean, and not by Tcl/Tk or AppKit.
+
+*Not enforced yet:* the reach scan has the Tk viewer and the macOS C API as its roots, **not this viewer**. That no PDF code runs on a document in
+its GUI process rests on the code and on the tests.
 
 ### Windows confinement
 
@@ -539,7 +562,7 @@ the script allows. Lean's runtime, which is in every program, can do all of this
 
 ### 2.6 Capability guarantees: camera, microphone, network, files (Phase 17)
 
-The shipped Lean executables (`viewer`, `worker`, `inspect`) are written over an effect
+The shipped Lean executables (`viewer`, `worker`, `inspect`) and the preview `viewer-gtk` on its three systems are written over an effect
 type whose values are data. `LeanPdf.Shell.Effect` defines `Capability`, the operation
 signature `Op` (one constructor per primitive the programs may perform), the deep monad
 `App`, and a pure **reference monitor** `Policy.check`. Each executable's `main` is
@@ -547,7 +570,8 @@ signature `Op` (one constructor per primitive the programs may perform), the dee
 `Policy.check` before every operation, and maps each allowed operation to one `IO`
 primitive. The model semantics `App.Reach` applies the same check, so the theorems below
 hold **for every `App` program**, whatever the event order or Tk callback nesting, and
-therefore for ours. Each claim is labelled with the level at which it holds.
+therefore for ours. Each claim is labelled with the level at which it holds. A row that names no build holds for each of
+these programs. The macOS app `LeanPdf.app` is not one of them: only the rows that name it speak about it.
 
 | Claim | Level | Where |
 |---|---|---|
@@ -555,26 +579,60 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 | Every file operation in every reachable trace is justified by an earlier grant. A read needs a grant minted by the open or save dialog, a file dropped on the window (read-only), a file that macOS hands to the lean-gtk viewer because the user opened it with the app (read-only), a confirmation or a command-line grant, or is a startup-font read before startup ends. A write needs a writable grant (save dialog, overwrite confirmation, inspector output) or names a file directly inside an inspector output folder. A metadata query names a granted path, a resolved name returned earlier, or the folder of one. A command-line grant names only a command-line argument (or the part after `=` in one) or a value an earlier `getEnv` of an inspector output variable returned, and only the inspector's monitor configuration allows a writable one. A folder is listed only while a file chooser is open in the lean-gtk viewer's window, and only a folder which that chooser knows or one above; the X authority file is read only before startup ends. **In the lean-gtk viewer a grant can rest on that program's own report**, see the next row | **Proven** | `fs_ops_user_justified`, `cliGrant_named` |
 | Who says "the user chose this file". In the Tk viewer the interpreter does, from the answer of Tk's dialog or the shim's drop: no program under the Tk configuration can report a choice itself. The lean-gtk viewer draws its own file chooser on Linux and its own questions everywhere, so there the program that the monitor watches reports the choice. The monitor checks that the answer was on offer: the open chooser listed this file, the save chooser listed its folder, the file to overwrite was granted before. It does not check that a person gave the answer. **For a file dropped on that viewer's window on Linux nothing proves the report**; the monitor checks only that a display is connected and the path is absolute. On macOS and Windows the interpreter reports its panels and drops, from the answers of lean-gtk's shims, and on macOS also the files opened with it in the Finder or the Dock. **For these it is trusted that macOS sends a file only when the user, or a program of the user, asks for it**: any program of the user can do so, as `open -a` does, and the viewer then opens the file as if the user had | **Proven**: that the other programs cannot report, and what the monitor checks. **Not proven**: that a report is true | `tk_no_display_op`; `Monitor.mayAnswer` in `Policy.rule`; design note [§5.4](gtk-shell-design.md) |
 | There is no delete: the only file operations are read, write, create-folder, query, the startup font read and, for the lean-gtk viewer alone, the folder listing of its file chooser and the startup read of the X authority file. An atomic save's temp file is created, renamed and cleaned up inside the one write primitive | **Proven** | `fs_ops_covered` |
-| The files-touched list is complete. The monitor's log equals the trace's file projection (operations are logged when issued, so failed attempts appear), and the Tk panel's rows are formatted from that log; that Tk displays them is shell code | **Proven** (log, row formatting) | `filesTouched_eq_fsOps`, `filesTouched_log_unchanged`, `Menu.panel_eq_fsOps` |
-| No Tcl command the Lean side emits contains `socket`, `open`, `exec`, `file` or `send` as a word, and none uses a numeric escape to spell one. Every constant script the viewer defines passes this check by `#guard` | **Proven** (stream); `#guard` (scripts) | `tclStream_safe`, `tcl_words_checked`; `Menu.scriptPasses` |
+| The files-touched list is complete. The monitor's log equals the trace's file projection (operations are logged when issued, so failed attempts appear), and the Tk panel's rows are formatted from that log; that Tk displays them is shell code. For the panel of the lean-gtk viewer see its own table below | **Proven** (log, row formatting) | `filesTouched_eq_fsOps`, `filesTouched_log_unchanged`, `Menu.panel_eq_fsOps` |
+| Tk viewer: no Tcl command the Lean side emits contains `socket`, `open`, `exec`, `file` or `send` as a word, and none uses a numeric escape to spell one. Every constant script the viewer defines passes this check by `#guard` | **Proven** (stream); `#guard` (scripts) | `tclStream_safe`, `tcl_words_checked`; `Menu.scriptPasses` |
 | The worker's serve loop, for every input, issues only stdin/stdout/stderr, clock and lifecycle operations. Before confinement it reads fonts, applies its fences and confines itself | **Proven** | `worker_ops_stdio_only`, `Startup.worker_program_ops` |
 | The shipped executables `viewer`, `worker` and `inspect` can start two things: our own worker binary, whose path is fixed by the interpreter and not taken as an argument, and, only for a web address the user confirmed (next row), the system's opener: `/usr/bin/open` on macOS, the first `xdg-open` in the absolute folders of `PATH` on Linux, `ShellExecuteW` on Windows. The opener gets the address as one argument, without a shell. (The macOS C API is different: `leanpdf_lean_doc_open_bytes`/`_open_file` start the worker at the path the C caller passes, or `worker` beside the running executable when it is empty, and `leanpdf_marks_lean_save_build` starts a second one from the same place to check a save; no other export may spawn, see the row on `LeanPdfFfi`) | **Proven** (no other `Op` starts a process) + interpreter | `Op.workerSpawn`, `Op.openUri`; `Run.lean`, `Run/Opener.lean` and `Run/Tk.lean` (`systemOpener`) |
 | The Tk viewer hands an address to the web browser only when the External link dialog for exactly that address was answered Open in Browser earlier in the run. Each such answer allows at most one opening. The address starts with `http://` or `https://` (any case) and holds only visible ASCII characters. The answer is the model's record, not proof that a person clicked. That the dialog shows the address and that the browser gets it unchanged rests on the interpreter, the shim and Tk. What the browser does is outside the claim | **Proven** (in the model); no test opens a real browser | `web_address_confirmed_tk`, `browser_ops_covered` (only `Op.openUri` has the capability `browser`) |
 | In the lean-gtk viewer the confirmation of a web address is that program's own report that the user agreed in its window, not the answer of a dialog outside the program. The rest is as in the row above: exactly this address, one opening for each confirmation, `http://` or `https://`, visible ASCII | **Proven** (in the model); that the report is true is not | `web_address_confirmed` |
 | The macOS app hands an address to the browser only from its own External link dialog, for an address the core calls openable. `web_address_confirmed` and `web_address_confirmed_tk` do not cover this Swift code | **Checked, not proven**: `build.sh` fails when the sources use `NSWorkspace` or Launch Services outside the one call; the app self-test and the smoke session check every way out of the dialog, with a recorder in place of the browser | `WebOpener.open` in `SRC/NATIVE/macos/App/LinkController.swift`; `SRC/NATIVE/macos/build.sh`; `SRC/NATIVE/macos/App/SelfTestLinks.swift` |
-| No Lean code reachable in the executables `viewer`, `worker` and `inspect` (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `LeanPdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The test executables and `extract` are not scanned | **CI-enforced** | `SRC/LEAN/TOOLS/capscan.lean`, run by `SRC/TOOLS/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
+| No Lean code reachable in the executables `viewer`, `worker` and `inspect` and in the lean-gtk viewers for Linux, macOS and Windows (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `LeanPdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The interpreter's declarations of lean-gtk's C functions are compared with lean-gtk's own, none of its sound modules may be imported, and `viewer`, `worker` and `inspect` may import no module of it. The test executables and `extract` are not scanned | **CI-enforced** | `SRC/LEAN/TOOLS/capscan.lean`, run by `SRC/TOOLS/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
 | Every `@[export]` of the macOS C API library `LeanPdfFfi` (lakefile `ffiModules`, linked into LeanPdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stdio and the clock); `save_build` files, spawning, stdio and the clock; `test_render` (tests only) the font search; `raise`, `shutdown`, `opening_cancel`, `preview` and `xfdf_export` the clock; `submit` and `submit_region` the clock and the C delivery callback; the other 147 of the 158 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `SRC/LEAN/TOOLS/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `SRC/TOOLS/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
-| Our objects and call sites in the built `viewer` (Linux and Windows), `worker` and `LeanPdf.app` reference no camera, microphone or network API. No framework or library for capture, sound or the web is linked. The sockets of Lean's runtime are in every program (on Windows it links `WS2_32.dll` for them), and `tcl90.dll`, which comes with the Tk viewer on Windows, has its own and can start programs: the scan prints what Tcl's and Tk's DLLs can do and does not refuse it. No plist carries a camera/microphone usage key or a device/network entitlement | **CI-enforced** | `SRC/TOOLS/capability-scan.py` (§2.5) |
-| Tk's own `exec`, `socket` and `send` commands are deleted before any Lean-emitted Tcl runs | **Belt** (runtime) | `leanpdf_tk_init` in `SRC/NATIVE/c/tk_shim.c`; smoke case 1l |
+| Our objects and call sites in the built `viewer` (Linux and Windows), `worker`, `LeanPdf.app` and the lean-gtk viewers reference no camera, microphone or network API. One exception: on Linux three named functions of lean-gtk's C open or use the local socket to the display (`lgtk_connect`, `lgtk_pair`, `lgtk_shm_send`). `viewer-gtk` on Linux links the C library only. No framework or library for capture, sound or the web is linked. The sockets of Lean's runtime are in every program (on Windows it links `WS2_32.dll` for them), and `tcl90.dll`, which comes with the Tk viewer on Windows, has its own and can start programs: the scan prints what Tcl's and Tk's DLLs can do and does not refuse it. No plist carries a camera/microphone usage key or a device/network entitlement | **CI-enforced** | `SRC/TOOLS/capability-scan.py` (§2.5) |
+| Tk viewer: Tk's own `exec`, `socket` and `send` commands are deleted before any Lean-emitted Tcl runs | **Belt** (runtime) | `leanpdf_tk_init` in `SRC/NATIVE/c/tk_shim.c`; smoke case 1l |
 | A compromised worker cannot open files or reach the network | **Kernel-contained**, tested by chosen probes | §2.4 (seatbelt / seccomp / AppContainer; on Linux it can still read a path's metadata) |
 | The macOS app's Files Touched window lists what the Swift shell opened, saved, exported, imported and saved as an attachment. The log is a record the Swift code writes at those call sites; nothing forces a new call site to write it | **Checked by tests, not proven**: the app self-test checks the log after an open, a save, an XFDF export and an XFDF import (not attachment saves); the binary scan does not look at file access | `SRC/NATIVE/macos/App/FilesTouched.swift`, `SRC/NATIVE/macos/App/SelfTestSave.swift` |
 
-**What stays trusted, said plainly.**
-* The interpreter. `Run.lean` (≈480 lines) and its backends `Run/Tk.lean`,
-  `Run/Worker.lean`, `Run/Read.lean` and `Run/Fonts.lean` (≈470 lines together) are the
-  audited residue. `Run/Display.lean` (≈360 lines) joins them for the lean-gtk viewer, which is not released yet; it also reads the X authority file. One `match` arm per `Op` performs the primitive it names, after the
-  monitor allows it.
-* Tcl/Tk. Tk's file dialog uses Tcl's own `file`/`glob`/`open` internally, which is why
+**What Phase 30 adds, for the lean-gtk viewer only.** Six primary specs say in their first sentence that they are about it. No other build gains
+anything from them. The rows above on files, addresses, processes and the log hold for it as well.
+
+| Claim | Level, and for which system | Where |
+|---|---|---|
+| Every window operation that the monitor allows is on the short list of display operations, none of them Tcl, and a connection that is used was opened by its display number earlier in the run. That the number leads to a display on this computer is the interpreter's work. Nothing is said about what is sent to the display | **Proven** for every program under this configuration, all three systems (connections exist on Linux only) | `display_ops_local` |
+| Everything that the running viewer issues is on two fixed lists, the toolkit's and the viewer's own, and what is carried out was allowed at that moment. In a step of the toolkit's runtime the requests passed on are commands of the viewer's own code | **Proven**, all three systems. **Not proven**: that lean-gtk's loop on Linux, private code there, hands over exactly the requests of the step | `viewer_effects_monitored` |
+| The date is asked for once for each save of the PDF and written on new and changed marks, in UTC to the second. A reader of the file sees when the mark was saved | **Tested** (when it is asked for and what is written); **proven**: only the lean-gtk viewer can ask | `gui.save.date`; `Op.fits`, `other_toolkit_never_issued` |
+| Writing to the clipboard happens only by the viewer's command or by lean-gtk's own copy and cut in a text field, with the token of a key press or click noted a short time ago. On macOS and Windows a system file panel needs such a token too, at most 5 s old | **Proven**. Linux: that the token belongs to a real event needs the condition that lean-gtk's ledger is the result of the window's history. macOS, Windows: only up to "the ledger has noted it". **Not covered**: reading the clipboard | `privileged_after_gesture`, parts 1, 2 and 4 |
+| A web address goes to the browser only when the user says yes to the open question about exactly this address. No token and no time limit is checked here | **Proven**, all three systems. That a yes is a person's is trusted | `privileged_after_gesture`, part 3; `web_address_confirmed` |
+| The viewer reports "the user chose this file" only when its open chooser is confirmed, for the file it shows, and "write over this file" only after a yes to the question about it. No timer, worker answer or clipboard text leads to such a report. The only other ways to a permission are the name on the command line (to read) and a reply of the system's window code | **Proven**, all three systems. **Trusted**: that the system's panel, drop or Finder names only what the user chose. **Not covered**: who dropped a file. On Linux and Windows another program on the desktop can send a drop, and on Windows it can fill in the system's panel | `chooser_grant_is_selection` |
+| The panel "Files touched" shows the log it was given, one row for each entry, in order. The log is that of the moment when the panel was opened | **Proven**, all three systems. **Trusted**: that the log it was given is the monitor's (the interpreter), and lean-gtk's layout and drawing | `panel_scene_eq_log` |
+| If the answers that the viewer gets are honest, the monitor refuses none of its requests to read, write, compare or look up files | **Proven**, all three systems. That nothing else is refused (folder listing of the chooser, addresses, window operations) is **tested** | `viewer_file_requests_allowed`; `gui.policy.zero` |
+
+On macOS this viewer's file access goes through the monitor, which `LeanPdf.app`'s does not. The system's own file panels on macOS and
+Windows look into folders by themselves, outside the monitor and its log. The proofs of all but the first use theorems of
+lean-gtk. CI checks our proofs with the second kernel and takes lean-gtk's theorems as given (§5, item 5).
+
+**The label caveat holds here too.** That no operation is labelled camera, microphone or network says nothing about behaviour. In the preview it
+rests on the reviewed interpreter, the C below it and the two scans.
+
+**What stays trusted, said plainly.** Sizes are lines of source with comments, on 2026-12-28.
+
+| | Tk viewer (Linux, Windows) | macOS app | lean-gtk viewer |
+|---|---|---|---|
+| Interpreter, common part: `Run.lean`, `Run/Fonts`, `Run/Opener`, `Run/Read`, `Run/Worker` | 850 | does not use it | 850 |
+| Interpreter, the build's own part | `Run/Tk`: 140 | none | Linux: `Run/Display`, `FileMode`, `Date`: 430. macOS: `DisplayMac`, `FileMode`, `Date`: 330. Windows: `DisplayWin`, `FilesWin`, `Date`: 450 |
+| Our native code in the window's process | `tk_shim.c`: 920 | Swift: 14,500 without its self-tests; the C in `SRC/NATIVE/macos/`: 4111 | Linux, macOS: `file_mode.c`: 80. Windows: `file_win.c`: 350 |
+| The toolkit's native code | Tcl and Tk: a complete interpreter with file, process and network commands | AppKit and the Swift runtime, not counted | lean-gtk's C at the pin. Linux: 250. macOS: 2,570. Windows: 2,340 |
+| The system below | X11 libraries or Win32 | macOS | Linux: the display server, over a local socket. macOS: AppKit. Windows: Win32 |
+| The worker's sandbox | `worker_sandbox.c`: 1,770, in every build | the same | the same |
+
+* The interpreter. One `match` arm per `Op` performs the primitive it names, after the
+  monitor allows it. `Run/Display.lean` also reads the X authority file.
+* **Tk viewer: Tcl/Tk is a trusted interpreter inside the process.** The theorems and the word check are about what our code sends to it, not about
+  what it can do. Phase 30 does not change that for this viewer.
+* **macOS app: no reference monitor.** Its Swift code opens, writes and logs files itself. Phase 30 does not change that for this app either.
+* lean-gtk's Lean code: layout, drawing, key handling and the loop around the program. Its own theorems cover part of it. A fault there can show
+  something wrong or lose input. That it reaches the outside only through our interpreter, and so through the monitor, is enforced by `capscan.lean`.
+* More on Tcl/Tk. Tk's file dialog uses Tcl's own `file`/`glob`/`open` internally, which is why
   only `exec`, `socket` and `send` are deleted. Tk 9's start-up on X11 runs `exec ps`/`xrdb`
   before the deletion.
 * The C shim (`SRC/NATIVE/c/tk_shim.c`). It reads the names of files dropped on the window from the
@@ -670,9 +728,13 @@ within the extraction run (C6), a repair path proven total and bounded that neve
 * **The capability interpreter** (§2.6): `LeanPdf.Shell.Run` and its backends perform each
   monitor-approved operation with one `IO` primitive. They are audited, not proven, and the
   capability theorems are about the model they implement.
-* **Our C, Tk, and Swift.** `SRC/NATIVE/c/tk_shim.c` and the Tcl/Tk libraries, in the lean-gtk viewer
-  `SRC/NATIVE/c/file_mode.c` (Windows: `file_win.c`), and in the macOS app the C API and AppKit, are code in the shell process. They do not parse PDF bytes, but they share the
-  address space with everything else and handle pixels, texts and addresses that come from a document.
+* **The code in the GUI process**, per build (sizes in §2.6). None of it parses PDF bytes, but it shares the address space with everything else and
+  handles pixels, texts and addresses that come from a document.
+  * *Tk viewer:* `SRC/NATIVE/c/tk_shim.c` and the Tcl/Tk libraries. Tcl is a trusted interpreter in the process.
+  * *macOS app:* the Swift code, the C API and AppKit. No monitor watches its file access.
+  * *lean-gtk viewer (preview):* lean-gtk's Lean code and its C shim, `SRC/NATIVE/c/file_mode.c` (Windows: `file_win.c`), and on macOS AppKit, on
+    Windows Win32. No Tcl and no Swift. On Linux the display server gets every picture and sends every key, and other programs on the same
+    display can do much the same, as with any X11 program.
 * **XFDF in the GUI process** (§2.4): a file the user imports is parsed there, by Lean code under
   `Xfdf.Limits`, without a sandbox.
 * **The OS sandboxes.** The worker's confinement (§2.4) trusts the macOS seatbelt (a
@@ -709,7 +771,8 @@ within the extraction run (C6), a repair path proven total and bounded that neve
 **Known limits**, in one place:
 
 * Wall-clock time and memory are measured, not proven, and a library caller has no deadline.
-* The GUI processes are not sandboxed. The inspector is not sandboxed either.
+* The GUI processes are not sandboxed, that of the preview on lean-gtk included. The inspector is not sandboxed either.
+* The preview is not covered by the reach scan (§2.4). It was run on GitHub's macOS and Windows machines, not on a person's.
 * On macOS only the worker's own watchdog caps its memory.
 * The sanitizers do not see Lean's heap, and there is no sanitizer run on Windows.
 * Hostile inputs are generated, not collected; no external review, no OSS-Fuzz.
@@ -957,6 +1020,17 @@ or says that none is on file.
    read access to the opened file, write access only to the chosen save target (macOS App
    Sandbox / Landlock + seccomp on Linux). This is Dangerzone-style defense in depth *on
    top of* the proofs: it contains Tk/C-shim compromise, which the proofs do not cover.
+   *Status (Phase 30):* open in every build. Two proposals for later phases follow; neither is decided.
+   * **Proposal: a sandbox for the lean-gtk viewer first** (issue #44). It
+     should be the smaller task there, because the process has no Tcl and no Swift in it, and every operation is a value that the monitor sees, so the
+     list of what the sandbox must allow can be read off. On Linux it needs one local socket, the files the user chose, the worker and the
+     browser's opener. On macOS the App Sandbox grants a file by the system's own panel, which this viewer uses. Open: starting the
+     worker, whose own `sandbox_init` may fail inside a sandboxed app (§2.4), and the opener.
+   * **Proposal: decide whether the lean-gtk viewer replaces the others.** It would remove Tcl/Tk (Linux, Windows) and the unmonitored Swift
+     shell (macOS) from the trusted code. The input for the decision is the account of
+     [what it has, has differently or lacks](viewer-gtk-differences.md), the open points in [viewer-gtk.md](viewer-gtk.md#known-open-points) and
+     the [measured speed](viewer-baseline.md). Until such a decision all three builds stay, and it is a preview.
+   * Before either: make `viewer-gtk` a root of the reach scan.
 8. **Audit the C shim**: it is small by design; keep it reviewable, consider generating the
    event-dispatch tables from Lean.
 
@@ -1023,6 +1097,7 @@ only once they are on the main branch.
 
 [Plan.md](Plan.md) §1–§5 (threat model, properties, architecture) ·
 [progress.md](../../progress.md) exit criteria (theorem names, measurements) ·
+[viewer-gtk.md](viewer-gtk.md) (the preview viewer) ·
 [comparison.md](comparison.md) and [safedocs-comparison.md](safedocs-comparison.md)
 (project-by-project tables and references: Bogk & Schöpl 2014, Li et al. 2021, Caradoc,
 SafeDocs/DaeDaLus PLDI 2024, EverParse/EverCBOR, pdf.js, MuPDF/pdfium, Dangerzone).
