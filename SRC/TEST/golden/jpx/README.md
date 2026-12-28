@@ -28,3 +28,15 @@ references the DeviceN colour-space array. The inline image names the same array
 through its page resources. The type 4 tint function maps x to (1, 1−x, 1−x),
 so each image paints eight white pixels followed by eight red pixels on every
 row. An uncompressed version of the same page matched these 256 pixels in MuPDF.
+
+## Task threads of the worker (30.51)
+
+`photo.pdf`: an ordinary JPEG 2000 image, 256 × 192 pixels in RGB, one tile, 25 KB. A made-up picture with
+noise (`convert -size 256x192 -seed 7 plasma:tomato-steelblue -attenuate 0.3 +noise Gaussian`), coded by
+`opj_compress -r 12` (OpenJPEG 2.5.3). `tiles.pdf`: 1,024 × 1,024 grey pixels in 16 tiles without data, made as
+`jpx_tile_parts` in `SRC/TEST/adversarial/generate.py` makes its image, with one part for each tile.
+
+The decoder spawns tasks for both. On Linux the thread for the fourth task did not fit under the worker's address
+limits, and the worker aborted: with the viewers' ceiling from 4 processors on, and with a ceiling of 512 MiB on
+every machine. The `worker` suite (`taskThreads`) draws both under these ceilings and compares every pixel with the
+picture drawn in the test's own process.

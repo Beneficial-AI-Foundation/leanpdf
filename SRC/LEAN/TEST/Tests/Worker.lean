@@ -60,6 +60,8 @@ executable (`.lake/build/bin/worker`, a default build target) through
   the 64 MiB case (and on Windows the CPU case), and every fence check that fails, is run once more with the worker's
   stderr piped (`diagnose`) and its lines printed (`worker stderr: …`): the fences installed
   and the step that ended it.
+* **Task 30.51, the threads of the decoders' tasks** (`taskThreads`): a JPEG 2000 photo and an image of 16 tiles are
+  drawn every time under a 512 MiB ceiling and under the viewers' own, equal to the picture of the in-process handler.
 * **Task 16.11, region requests** (`regionsPure` on the worker's pure handler `Serve.answer`,
   `regionsWorker` through the process): tiles (inner, origin, clipped corner, a 2²⁰-pixel
   window, rotated, under two layers states) equal the crop of the whole render of the same
@@ -1984,6 +1986,35 @@ def sessionWaits (exe : System.FilePath) : IO Nat := do
   ses.shutdown
   return f
 
+/-- **Images whose decoder spawns tasks** (task 30.51): each thread of the runtime takes 1 GiB of address space, so
+the fences must have room for all of them. `photo.pdf` is an ordinary JPEG 2000 picture, `tiles.pdf` one of 16 tiles.
+Under the viewers' ceiling the fourth thread did not fit, so this fails without the repair from 4 processors on; under
+512 MiB not even the first did, on any machine. Which threads start depended on the moment, hence the 30 runs. -/
+def taskThreads (exe : System.FilePath) : IO Nat := do
+  let mut f := 0
+  for (name, mib, times) in [("photo", 512, 5), ("photo", Shell.App.Budget.ceilings.workerMemMiB, 5),
+      ("tiles", 512, 5), ("tiles", Shell.App.Budget.ceilings.workerMemMiB, 30)] do
+    let bytes ← IO.FS.readBinFile s!"SRC/TEST/golden/jpx/{name}.pdf"
+    let (st, _) := Serve.answer {} (.openDoc bytes false) {}
+    let (_, .image w h expected true) := Serve.answer st (.render 0 1 0 none) {}
+      | f := f + (← check s!"{name}: drawn in this process" false); continue
+    let start : Protocol.StartConfig := { noSubst := true, memLimitMiB := mib }
+    let mut drawn := 0
+    let mut last := "no answer"
+    for _ in [0:times] do
+      let c ← spawn exe (start := start)
+      discard <| c.request (.openDoc bytes false) (some 10000)
+      let r ← c.request (.render 0 1 0 none) (some 20000)
+      match r with
+      | .ok (.image w' h' pixels true) => if w' == w && h' == h && pixels == expected then drawn := drawn + 1
+      | _ => pure ()
+      last := describe r
+      c.close
+    let k ← check s!"{name}, a {mib} MiB worker: drawn {drawn} times of {times} (last: {last})" (drawn == times)
+    if k > 0 then diagnose exe start [.openDoc bytes false, .render 0 1 0 none, .quit]
+    f := f + k
+  return f
+
 /-- Run the suite. -/
 def run : IO Nat := do
   let some exe ← workerExe
@@ -1997,6 +2028,7 @@ def run : IO Nat := do
   f := f + (← textLinksLayers exe)
   f := f + (← startupFlags exe)
   f := f + (← fences exe)
+  f := f + (← taskThreads exe)
   f := f + (← regionsPure)
   f := f + (← regionsWorker exe)
   f := f + (← partialPure)
