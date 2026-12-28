@@ -678,7 +678,7 @@ jobs:
           set -euo pipefail
           lake build +LeanPdfViewer +LeanPdfWorker +LeanPdfInspect LeanPdfFfi LeanPdfGtkMac +LeanPdfViewerGtk \
             +LeanGtk.Driver.Posix +LeanGtk.Driver.Shm +LeanGtk.Driver.Assets +LeanGtk.Driver.Mac +LeanGtk.Driver.Win
-          lake env lean --run SRC/LEAN/TOOLS/capscan.lean --require viewer-gtk
+          lake env lean --run SRC/LEAN/TOOLS/capscan.lean
 
       # actions/cache v4.2.0
       - name: Cache pinned corpus files
