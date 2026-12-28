@@ -15,7 +15,8 @@ open LeanPdf.Shell.Effect LeanPdf.Shell.Gui
 
 private theorem of_turn {p : LeanGtk.Program State Msg Fx Reply} {lim : LeanGtk.Limits}
     {mode : LeanGtk.Runtime.Mode Msg} {m next : LeanGtk.Windows.Machine State Msg Fx Reply lim}
-    {out : LeanGtk.Windows.Output Msg Fx} (h : LeanGtk.Spec.TurnFootprint mode p m next out) :
+    {out : LeanGtk.Windows.Output Msg Fx} {writes pastes}
+    (h : LeanGtk.Spec.TurnFootprint mode p m next out writes pastes) :
     LeanPdfSpec.EffectsOfProgram p mode m out := by
   obtain ⟨-, ⟨o, -, -, he, -⟩, -⟩ := h
   exact fun x hx => (he x hx).imp id And.right
@@ -28,7 +29,8 @@ theorem viewer_effects_monitored : LeanPdfSpec.viewer_effects_monitored := by
     fun opts first lim mode => ?_, fun system _ opts first lim mode s input commands => ?_⟩
   · cases system <;> simp [LeanPdfSpec.System.setup, macSetup, winSetup]
   · obtain ⟨h1, h2⟩ := LeanGtk.Proofs.window_runtime_footprint _ _ _ _ lim mode (program opts first)
-    refine ⟨fun cfg serialize next out h => ?_, fun m => ⟨of_turn (h2 m).1, fun i n o h => of_turn ((h2 m).2 i n o h)⟩⟩
+    refine ⟨fun cfg serialize next out h => ?_, fun m => ⟨of_turn (h2 m).1, fun i n o h =>
+      let ⟨_, _, _, ht⟩ := (h2 m).2 i n o h; of_turn ht⟩⟩
     obtain ⟨t, w, hm, hw, ht⟩ := h1 cfg serialize next out h
     refine ⟨t, hm, fun x hx => ?_, of_turn ht⟩
     rw [hw] at hx
