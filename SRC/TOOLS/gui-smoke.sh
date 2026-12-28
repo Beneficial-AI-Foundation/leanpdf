@@ -46,6 +46,8 @@ all_cases=(
   "gui.select.copy|text selected with a drag beside the open side bar; another program reads the clipboard"
   "gui.marks.highlight-note|a word highlighted, a note typed with the keyboard, saved, read again, undone"
   "gui.marks.text-draw|a stroke of the pen in another colour, undone; a text typed on the page"
+  "gui.text.clipboard|copy, cut and paste in the find bar, the page field, a note and an added text; the other side is another program"
+  "gui.text.altgr|the layouts de and de,ru: @ and € with AltGr, and Cyrillic, in the find bar and a note"
   "gui.tool.cursors|the shape of the pointer as the server shows it: text, a link, paper, the tools, pages that move under it; no frame for a move"
   "gui.select.scroll|scrolling with all of the text selected; frame times"
   "gui.view.speed|scrolling after a click on the page keeps its fast path; frame times"
@@ -274,6 +276,32 @@ elif sys.argv[1] == "frames":  # RAW NS: median time of a frame in microseconds 
 PY
 py() { python3 -I "$out/tools.py" "$@"; }
 
+# ---- Keys by their code, with the XTest extension: xdotool looks for a key that has the letter, and changes the
+# keyboard if there is none, so it cannot show what a layout gives.
+cat > "$out/press.py" <<'PY'
+"""press.py key CODE[+CODE...] ...: each group of keys pressed together. press.py group N: the layout N (from 0)."""
+import ctypes as c, sys, time
+x, t = c.CDLL("libX11.so.6"), c.CDLL("libXtst.so.6")
+x.XOpenDisplay.restype, x.XOpenDisplay.argtypes = c.c_void_p, [c.c_char_p]
+x.XSync.argtypes = [c.c_void_p, c.c_int]
+x.XCloseDisplay.argtypes = [c.c_void_p]
+x.XkbLockGroup.argtypes = [c.c_void_p, c.c_uint, c.c_uint]
+t.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
+d = x.XOpenDisplay(None)
+if not d: sys.exit("press: no display")
+if sys.argv[1] == "group":
+    if not x.XkbLockGroup(d, 0x100, int(sys.argv[2])): sys.exit("press: no XKB")
+else:
+    for group in sys.argv[2:]:
+        codes = [int(k) for k in group.split("+")]
+        for k in codes: t.XTestFakeKeyEvent(d, k, 1, 0)
+        for k in reversed(codes): t.XTestFakeKeyEvent(d, k, 0, 0)
+        x.XSync(d, 0); time.sleep(0.03)
+x.XSync(d, 0); x.XCloseDisplay(d)
+PY
+press() { python3 -I "$out/press.py" key "$@"; }
+group() { python3 -I "$out/press.py" group "$1"; }
+
 # ---- One run of the viewer.
 fails=0
 fail() { echo "FAIL: $name: $*"; fails=$((fails + 1)); }
@@ -362,9 +390,24 @@ sweep() {
 # clipboard: what another program gets from it.
 clipboard() {
   printf '%s\n' 'wm withdraw .' 'if {[catch {clipboard get -type UTF8_STRING} t]} {set t "none: $t"}' \
-    'puts -nonewline $t' 'exit' > "$dir/clip.tcl"
+    'fconfigure stdout -encoding utf-8; puts -nonewline $t' 'exit' > "$dir/clip.tcl"
   timeout 5 wish "$dir/clip.tcl"
 }
+
+# lend TEXT: another program puts TEXT on the clipboard, and stays, as it must to give it. (No -type: with UTF8_STRING Tk
+# would send the text in Latin-1 and call it STRING.)
+lender=""
+lend() {
+  lend_off; : > "$dir/lent"
+  printf '%s' "$1" > "$dir/lend.txt"
+  printf '%s\n' 'wm withdraw .' "set f [open {$dir/lend.txt}]; fconfigure \$f -encoding utf-8 -translation lf" \
+    'clipboard clear; clipboard append [read $f]; update' \
+    "set g [open {$dir/lent} w]; puts \$g ready; close \$g" 'after 60000 exit' > "$dir/lend.tcl"
+  wish "$dir/lend.tcl" & lender=$!
+  for _ in $(seq 100); do [ -s "$dir/lent" ] && return 0; sleep 0.05; done
+  fail "the other program does not take the clipboard"
+}
+lend_off() { if [ -n "$lender" ]; then kill "$lender" 2> /dev/null; wait "$lender" 2> /dev/null; lender=""; fi; }
 
 # ---- The cases.
 times="$bin/viewer-gtk-times" shipped="$bin/viewer-gtk"
@@ -872,8 +915,8 @@ case_gui_marks_highlight_note() {
   picture empty
   xdotool type --delay 30 "a note, typed"; settle 0.2; picture typed
   keys Return; settle 0.2
-  # Saved in the marks: closed, and opened again with a double click on the icon, it has the same text. (What is
-  # selected in lean-gtk's editors cannot be copied yet, so the text is compared as it is drawn.)
+  # Saved in the marks: closed, and opened again with a double click on the icon, it has the same text, compared
+  # as it is drawn.
   keys Escape; settle 0.6; picture closed
   read -r x0 y0 <<< "$(py icon "$dir/lit.xwd" "$dir/closed.xwd")"
   text=($((x0 + 30)) $((y0 + 20)) $((x0 + 300)) $((y0 + 60)))
@@ -900,6 +943,77 @@ case_gui_marks_text_draw() {
   xdotool type --delay 30 "typed"; settle 0.2; keys Escape
   until_title "\* words.pdf - page 1/2 - LeanPDF"
   keys ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"
+  quit
+}
+
+case_gui_text_clipboard() {
+  local x0 y0 x1 y1 my long
+  py words "$dir/words.pdf" 12 "first line to copy" "second line"
+  session 1200 900 "$times" "$dir/words.pdf" || return
+  until_title "words.pdf - page 1/12 - LeanPDF"; settle; picture open; bar open || { quit; return; }
+  # The find bar: from the viewer to the other program and back.
+  keys ctrl+f; settle 0.2; xdotool type --delay 30 "second line"; settle 0.2
+  keys ctrl+a ctrl+c; settle 0.2
+  expect "copied from the find bar" "$(clipboard)" "second line"
+  lend "über 5 €"; keys ctrl+x; settle 0.2
+  expect "cut from the find bar" "$(clipboard)" "second line"
+  lend "über 5 €"; keys ctrl+v; settle 0.2; keys Home ctrl+v; settle 0.2; picture find
+  keys ctrl+a ctrl+c; settle 0.2
+  expect "pasted twice" "$(clipboard)" "über 5 €über 5 €"
+  lend "$(printf 'two\nlines')"; keys ctrl+a ctrl+v; settle 0.2; keys ctrl+a ctrl+c; settle 0.2
+  expect "lines in the find bar" "$(clipboard)" "two lines"
+  long="$(printf 'w%.0s' $(seq 5000))"
+  lend "$long"; keys ctrl+a ctrl+v; settle; picture long; keys ctrl+a ctrl+c; settle 0.2
+  expect "a long text in the find bar" "$(clipboard | wc -c)" 1000
+  # The keyboard goes back to the pages: Ctrl+C is theirs again.
+  keys Escape; settle; sweep $((x0 + 3)) "$my" $((x1 - 3)) "$my"; settle; keys ctrl+c; settle 0.2
+  expect "copied from the page" "$(clipboard)" "first line to copy"
+  # The page field.
+  lend "7"; click 154 48; settle 0.2; keys ctrl+v; settle 0.2; keys Return
+  until_title "words.pdf - page 7/12 - LeanPDF"
+  # A note: with its lines.
+  click 1000 48; settle; lend "$(printf 'one\ntwo')"; keys ctrl+v; settle 0.2; picture note
+  keys ctrl+a ctrl+c; settle 0.2
+  expect "copied from a note" "$(clipboard)" "$(printf 'one\ntwo')"
+  keys Return Escape; until_title "\\* words.pdf - page 7/12 - LeanPDF"; settle
+  # An added text.
+  click 1032 48; settle 0.2; click 400 600; settle 0.2; lend "a pasted text"; keys ctrl+v; settle 0.2
+  keys shift+Home ctrl+x; settle 0.2
+  expect "cut from an added text" "$(clipboard)" "a pasted text"
+  keys ctrl+v; settle 0.2; picture text; keys Escape; settle
+  lend_off
+  keys ctrl+z ctrl+z ctrl+z; until_title "words.pdf - page 7/12 - LeanPDF"
+  quit
+}
+
+case_gui_text_altgr() {
+  # Codes: Control 37, Shift 50, AltGr 108, Q 24, E 26, A 38, C 54.
+  local names
+  command -v setxkbmap > /dev/null || { fail "setxkbmap is missing"; return; }
+  py words "$dir/words.pdf" 2 "first line" "second line"
+  session 1200 900 "$times" "$dir/words.pdf" || return
+  until_title "words.pdf - page 1/2 - LeanPDF"; settle
+  for names in de de,ru; do
+    setxkbmap "$names" || { fail "no layout $names"; quit; return; }
+    group 0; settle 0.2
+    press 37+41 37+38; settle 0.2                        # Control+F, Control+A: the find bar, over its old text
+    press 24 108+24 108+26 50+26; settle 0.2
+    picture "find-${names/,/-}"
+    press 37+38 37+54; settle 0.2
+    expect "$names, the find bar" "$(clipboard)" "q@€E"
+    if [ "$names" = de,ru ]; then
+      group 1; press 37+38 24 50+24; group 0; press 108+24; settle 0.2
+      press 37+38 37+54; settle 0.2
+      expect "$names, the second layout and back" "$(clipboard)" "йЙ@"
+    fi
+    press 9; settle
+    click 1000 48; settle                                # Add comment
+    press 108+24 108+26; settle 0.2; picture "note-${names/,/-}"
+    press 37+38 37+54; settle 0.2
+    expect "$names, a note" "$(clipboard)" "@€"
+    press 9; settle; press 9; settle
+  done
+  setxkbmap us; settle 0.2
   quit
 }
 
@@ -1009,7 +1123,7 @@ run_case() { # run_case NAME DISPLAY
   mkdir -p "$dir"; : > "$dir/run.out"
   "case_$(echo "$name" | tr '.-' '__')"
   if [ -n "$viewer" ]; then kill "$viewer" 2> /dev/null; wait "$viewer" 2> /dev/null; fi
-  server_off
+  lend_off; server_off
   if [ "$fails" = 0 ]; then echo "ok    $name"; echo ok > "$dir/result"
   else echo "FAIL  $name ($fails)"; echo FAIL > "$dir/result"; fi
 }
