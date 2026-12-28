@@ -3,8 +3,8 @@
 Tk viewer and `viewer-gtk` are measured by one method, on X11 and on Windows. Standard library only;
 X11 also needs Xvfb, libX11 and libXtst.
 
-  python3 -I SRC/TOOLS/viewer-timing.py [--size WxH] [--runs N] [--steps N] [--pages N]
-      [--quiet-start S] [--quiet-page S] [--limit S] [--json OUT] [--summary OUT] PROGRAM FILE.pdf...
+  python3 -I SRC/TOOLS/viewer-timing.py [--size WxH] [--runs N] [--steps N] [--pages N] [--zooms N]
+      [--scale S] [--geometry WxH] [--quiet-start S] [--quiet-page S] [--limit S] [--json OUT] [--summary OUT] PROGRAM FILE.pdf...
 
 For every file it starts the program N times (--runs) in the continuous view and reads the screen as pixels:
 
@@ -21,8 +21,16 @@ For every file it starts the program N times (--runs) in the continuous view and
                last change of that notch, sampled about every 2 ms (X11) in a strip of 48 columns through the page.
                The next notch follows 60 ms after the last change. After a page pass the view goes back
                to the top with Page Up first, and the pages near it may still be in the program's cache.
+  zoom         (--zooms N, default none) before the wheel: N presses of Control with + (four), then with - (four), and
+               so on. Per press the time until the first and until the last change of the page area, as in the page
+               pass: a viewer may show the old picture larger first, and the sharp one when it is drawn.
   memory       peak resident memory (Windows: peak working set) of the program and of its largest
-               child, at the end
+               child, at the end; and the sum of the peaks of the program and all its children, which is
+               at least what they had together at any moment
+
+--scale S (X11 only): the screen says that it has 96 * S dots an inch, in all the ways that the two viewers look for it.
+--size stays in pixels. A program that takes its window size in points needs --geometry (`viewer-gtk`: --size 3840x2160
+--scale 2 --geometry 1920x1080).
 
 Included: the drawing by the X server or by the Windows compositor, and up to two readings of the screen
 (their length is measured and printed). Not included: the monitor. A page the program had drawn
@@ -71,9 +79,10 @@ class XImage(C.Structure):
 class X11:
     """The program alone on an Xvfb of its own, without a window manager; its window fills the screen."""
 
-    KEYS = {"Next": 0xFF56, "Prior": 0xFF55}
+    KEYS = {"Next": 0xFF56, "Prior": 0xFF55, "+": 0x2B, "-": 0x2D}
+    CONTROL, SHIFT = 0xFFE3, 0xFFE1
 
-    def __init__(self, w, h):
+    def __init__(self, w, h, scale=1.0):
         self.size = (w, h)
         self.d = self.server = None
         X, T = self.X, self.T = C.CDLL("libX11.so.6"), C.CDLL("libXtst.so.6")
@@ -93,7 +102,7 @@ class X11:
         T.XTestFakeKeyEvent.argtypes = [C.c_void_p, C.c_uint, C.c_int, C.c_ulong]
         r, fd = os.pipe()
         self.server = subprocess.Popen(["Xvfb", "-displayfd", str(fd), "-screen", "0", "%dx%dx24" % (w, h),
-                                        "-nolisten", "tcp"], pass_fds=[fd], stderr=subprocess.DEVNULL)
+                                        "-dpi", str(round(96 * scale)), "-nolisten", "tcp"], pass_fds=[fd], stderr=subprocess.DEVNULL)
         os.close(fd)
         number = b""  # up to the end of the line: Xvfb may write it in two parts, and ends if the pipe is closed early
         while not number.endswith(b"\n") and select.select([r], [], [], 20)[0]:
@@ -109,6 +118,24 @@ class X11:
             sys.exit("viewer-timing: no X server")
         self.root = X.XDefaultRootWindow(self.d)
         self.env = {"DISPLAY": ":" + number}
+        if scale != 1:
+            self.monitor(w, h, round(w * 25.4 / 96 / scale), round(h * 25.4 / 96 / scale))
+
+    def monitor(self, w, h, mm_w, mm_h):
+        """The screen is one monitor of this size on the desk: Xvfb has none, and lean-gtk asks for its size."""
+        class Monitor(C.Structure):
+            _fields_ = [("name", C.c_ulong)] + [(f, C.c_int) for f in
+                "primary automatic count x y width height mm_width mm_height".split()] + [("outputs", C.c_void_p)]
+        rr = C.CDLL("libXrandr.so.2")
+        rr.XRRSetMonitor.argtypes = [C.c_void_p, C.c_ulong, C.POINTER(Monitor)]
+        rr.XRRSetMonitor.restype = None
+        rr.XRRSetScreenSize.argtypes = [C.c_void_p, C.c_ulong] + [C.c_int] * 4
+        self.X.XInternAtom.argtypes = [C.c_void_p, C.c_char_p, C.c_int]
+        self.X.XInternAtom.restype = C.c_ulong
+        name = self.X.XInternAtom(self.d, b"viewer-timing", 0)
+        rr.XRRSetMonitor(self.d, self.root, C.byref(Monitor(name, 1, 0, 0, 0, 0, w, h, mm_w, mm_h, None)))
+        rr.XRRSetScreenSize(self.d, self.root, w, h, mm_w, mm_h)
+        self.X.XSync(self.d, 0)
 
     def close(self):
         if self.d:
@@ -150,9 +177,12 @@ class X11:
         self.X.XSync(self.d, 0)
 
     def key(self, name):
-        code = self.X.XKeysymToKeycode(self.d, self.KEYS[name])
-        self.T.XTestFakeKeyEvent(self.d, code, 1, 0)
-        self.T.XTestFakeKeyEvent(self.d, code, 0, 0)
+        syms = {"+": [self.CONTROL, self.SHIFT], "-": [self.CONTROL]}.get(name, []) + [self.KEYS[name]]
+        codes = [self.X.XKeysymToKeycode(self.d, s) for s in syms]
+        for code in codes:
+            self.T.XTestFakeKeyEvent(self.d, code, 1, 0)
+        for code in reversed(codes):
+            self.T.XTestFakeKeyEvent(self.d, code, 0, 0)
         self.X.XSync(self.d, 0)
 
     def children(self, pid):
@@ -241,10 +271,10 @@ class Windows:
     """The program on the desktop of the user who runs this; positions are relative to the inside
     (client area) of its largest top-level window."""
 
-    KEYS = {"Next": 0x22, "Prior": 0x21}  # VK_NEXT, VK_PRIOR
+    KEYS = {"Next": 0x22, "Prior": 0x21, "+": 0xBB, "-": 0xBD}  # VK_NEXT, VK_PRIOR, VK_OEM_PLUS, VK_OEM_MINUS
     TOPMOST, NOSIZE, NOMOVE, NOACTIVATE, ASYNC = -1, 0x1, 0x2, 0x10, 0x4000
 
-    def __init__(self, w, h):
+    def __init__(self, w, h, scale=1.0):
         H, I, U, B, P = C.c_void_p, C.c_int, C.c_uint32, C.c_int, C.POINTER
         user, gdi, kernel = (C.WinDLL(n, use_last_error=True) for n in ("user32", "gdi32", "kernel32"))
         self.user, self.gdi, self.kernel = user, gdi, kernel
@@ -436,9 +466,10 @@ class Windows:
     def key(self, name):
         if self.user.GetForegroundWindow() != self.hwnd:
             raise Failed("the window lost the keyboard")
-        vk = self.KEYS[name]  # 1: extended key (not the one of the number pad); 2: key up
-        self.send(INPUT(1, INPUTUNION(ki=KEYBDINPUT(wVk=vk, dwFlags=1))),
-                  INPUT(1, INPUTUNION(ki=KEYBDINPUT(wVk=vk, dwFlags=3))))
+        # 1: extended key (not the one of the number pad); 2: key up. 0x11: VK_CONTROL. No Shift: its place does not count.
+        keys = [(0x11, 0), (self.KEYS[name], 0)] if name in "+-" else [(self.KEYS[name], 1)]
+        self.send(*[INPUT(1, INPUTUNION(ki=KEYBDINPUT(wVk=vk, dwFlags=f))) for vk, f in keys],
+                  *[INPUT(1, INPUTUNION(ki=KEYBDINPUT(wVk=vk, dwFlags=f | 2))) for vk, f in reversed(keys)])
 
     def children(self, pid):
         """(pid, name) of every descendant."""
@@ -510,7 +541,7 @@ def answer(read, act, last, wait, quiet, alive):
 def one_run(screen, a, file, out):
     """One start of the program; adds its numbers to `out`."""
     screen.before()
-    env = dict(os.environ, LEANPDF_VIEWER_GEOMETRY="%dx%d" % screen.size, LEANPDF_VIEWER_VIEW="continuous", **screen.env)
+    env = dict(os.environ, LEANPDF_VIEWER_GEOMETRY=a.geometry or "%dx%d" % screen.size, LEANPDF_VIEWER_VIEW="continuous", **screen.env)
     t0 = now()
     try:
         p = subprocess.Popen([a.program, file], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -564,12 +595,24 @@ def one_run(screen, a, file, out):
             out["pages"]["ms"] += [t for t in presses if t]
             out["pages"]["without_change"] += presses.count(None)
             out["pages"]["late"] += late
-            if a.steps:
+            if a.steps or a.zooms:
                 # Not Home: the Tk viewer stays where it is when the first page is already the current one.
                 for _ in range(a.pages + 3):
                     t, last = answer(page, lambda: screen.key("Prior"), last, 1, 0.3, alive)
                     if not t:
                         break
+        if a.zooms:
+            _, last = settle(page, 0.3, 10, alive)
+            for i in range(a.zooms):
+                if page() != last:
+                    out["zoom"]["late"] += 1
+                    _, last = settle(page, a.quiet_page, 10 + a.quiet_page, alive)
+                t, last = answer(page, lambda: screen.key("+" if i % 8 < 4 else "-"), last, 2, a.quiet_page, alive)
+                if t:
+                    out["zoom"]["ms"].append(t)
+                else:
+                    out["zoom"]["without_change"] += 1
+            screen.check(p.pid, page_box)
         if a.steps:
             _, last = settle(strip, 0.3, 10, alive)
             for _ in range(a.steps):
@@ -583,6 +626,7 @@ def one_run(screen, a, file, out):
         kids = [(screen.peak(c), name) for c, name in screen.children(p.pid)]
         out["child_peak_mib"].append(max(kids)[0] if kids else 0.0)
         out["child"] = max(kids)[1] if kids else None
+        out["sum_peak_mib"].append(out["peak_mib"][-1] + sum(k[0] for k in kids))
         alive()
     finally:
         p.kill()
@@ -612,15 +656,16 @@ def show(a, r):
         print("  title: %s" % ascii(r["title"]))
     f = r["first_page_ms"]
     print("  first page ms: median %.0f, min %.0f, max %.0f" % (statistics.median(f), min(f), max(f)))
-    for name, thing, on in (("pages", "presses of Page Down", a.pages), ("scroll", "notches", a.steps)):
+    for name, thing, on in (("pages", "presses of Page Down", a.pages), ("zoom", "presses of Control with + or -", a.zooms),
+                            ("scroll", "notches", a.steps)):
         ms, dead = r[name]["ms"], r[name]["without_change"]
         if on and ms:
             print("  %s, %d %s (%d without a change%s): %s" % (
-                name, len(ms) + dead, thing, dead, ", %d late" % r[name]["late"] if name == "pages" else "", times(ms)))
+                name, len(ms) + dead, thing, dead, ", %d late" % r[name]["late"] if "late" in r[name] else "", times(ms)))
         elif on:
-            print("  %s: nothing changed the %s" % (name, "page area" if name == "pages" else "strip"))
-    print("  peak memory MiB: program %.0f, its largest child %.0f (%s)" % (
-        max(r["peak_mib"]), max(r["child_peak_mib"]), r["child"]))
+            print("  %s: nothing changed the %s" % (name, "strip" if name == "scroll" else "page area"))
+    print("  peak memory MiB: program %.0f, its largest child %.0f (%s), sum of the peaks %.0f" % (
+        max(r["peak_mib"]), max(r["child_peak_mib"]), r["child"], max(r["sum_peak_mib"])))
     print("  one reading of the page area takes %.1f ms" % statistics.median(r["reading_ms"]), flush=True)
 
 
@@ -635,24 +680,25 @@ def table(a, results):
                  os.path.basename(a.program), len(good), len(results)), "",
              "%s, %d run(s) per file. Times in ms, median / p95 / longest; memory in MiB." % (platform.platform(), a.runs),
              "", "| File | Window | First page: median (max) | Page Down, presses | to the first change | to the last change"
-             " | late | Wheel, notches | to the first change | to the last change | Memory: program, child | One reading |",
-             "|" + "---|" * 12]
+             " | late | Zoom, presses | to the first change | to the last change | Wheel, notches | to the first change | to the last change | Memory: program, child, sum | One reading |",
+             "|" + "---|" * 15]
     for r in results:
         if r["error"]:
-            lines.append("| %s | **%s** |%s" % (r["file"], r["error"].replace("|", "/"), " |" * 10))
+            lines.append("| %s | **%s** |%s" % (r["file"], r["error"].replace("|", "/"), " |" * 13))
             continue
-        p, s = r["pages"], r["scroll"]
-        lines.append("| %s | %d × %d | %.0f (%.0f) | %d | %s | %s | %d | %d | %s | %s | %.0f, %.0f | %.1f |" % (
+        p, z, s = r["pages"], r["zoom"], r["scroll"]
+        lines.append("| %s | %d × %d | %.0f (%.0f) | %d | %s | %s | %d | %d | %s | %s | %d | %s | %s | %.0f, %.0f, %.0f | %.1f |" % (
             r["file"], r["window"][0], r["window"][1], statistics.median(r["first_page_ms"]), max(r["first_page_ms"]),
-            len(p["ms"]), cell(p["ms"], 0), cell(p["ms"], 1), p["late"], len(s["ms"]), cell(s["ms"], 0), cell(s["ms"], 1),
-            max(r["peak_mib"]), max(r["child_peak_mib"]), statistics.median(r["reading_ms"])))
+            len(p["ms"]), cell(p["ms"], 0), cell(p["ms"], 1), p["late"], len(z["ms"]), cell(z["ms"], 0),
+            cell(z["ms"], 1), len(s["ms"]), cell(s["ms"], 0), cell(s["ms"], 1),
+            max(r["peak_mib"]), max(r["child_peak_mib"]), max(r["sum_peak_mib"]), statistics.median(r["reading_ms"])))
     if good:
         first = [t for r in good for t in r["first_page_ms"]]
-        p, s = [t for r in good for t in r["pages"]["ms"]], [t for r in good for t in r["scroll"]["ms"]]
-        lines.append("| **all** | | %.0f (%.0f) | %d | %s | %s | %d | %d | %s | %s | %.0f, %.0f | |" % (
+        p, z, s = ([t for r in good for t in r[k]["ms"]] for k in ("pages", "zoom", "scroll"))
+        lines.append("| **all** | | %.0f (%.0f) | %d | %s | %s | %d | %d | %s | %s | %d | %s | %s | %.0f, %.0f, %.0f | |" % (
             statistics.median(first), max(first), len(p), cell(p, 0), cell(p, 1), sum(r["pages"]["late"] for r in good),
-            len(s), cell(s, 0), cell(s, 1), max(m for r in good for m in r["peak_mib"]),
-            max(m for r in good for m in r["child_peak_mib"])))
+            len(z), cell(z, 0), cell(z, 1), len(s), cell(s, 0), cell(s, 1), max(m for r in good for m in r["peak_mib"]),
+            max(m for r in good for m in r["child_peak_mib"]), max(m for r in good for m in r["sum_peak_mib"])))
     return "\n".join(lines) + "\n"
 
 
@@ -662,6 +708,9 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--steps", type=int, default=60)
     ap.add_argument("--pages", type=int, default=0)
+    ap.add_argument("--zooms", type=int, default=0)
+    ap.add_argument("--scale", type=float, default=1.0)
+    ap.add_argument("--geometry", help="the size that the program is told, instead of --size")
     ap.add_argument("--quiet-start", type=float, default=1.0)
     ap.add_argument("--quiet-page", type=float, default=1.0)
     ap.add_argument("--limit", type=float, default=600)
@@ -674,19 +723,23 @@ def main():
         w, h = (int(v) for v in a.size.split("x"))
     except ValueError:
         ap.error("--size is WxH")
+    if a.scale != 1 and sys.platform == "win32":
+        ap.error("--scale is for X11: on Windows the desktop has one")
+    if not .5 <= a.scale <= 4:
+        ap.error("--scale is from 0.5 to 4")
     if a.runs < 1 or min(w, h) < 200:
         ap.error("--runs is at least 1, each side of --size at least 200")
     results = []
     try:
-        screen = (Windows if sys.platform == "win32" else X11)(w, h)
+        screen = (Windows if sys.platform == "win32" else X11)(w, h, a.scale)
     except Failed as e:
         sys.exit("viewer-timing: %s" % e)
     asked = screen.size
     try:
         for file in a.files:
             r = {"file": os.path.basename(file), "error": None, "window": None, "title": None, "first_page_ms": [],
-                 "pages": {"ms": [], "without_change": 0, "late": 0}, "scroll": {"ms": [], "without_change": 0},
-                 "peak_mib": [], "child_peak_mib": [], "child": None, "reading_ms": []}
+                 "pages": {"ms": [], "without_change": 0, "late": 0}, "zoom": {"ms": [], "without_change": 0, "late": 0},
+                 "scroll": {"ms": [], "without_change": 0}, "peak_mib": [], "child_peak_mib": [], "sum_peak_mib": [], "child": None, "reading_ms": []}
             results.append(r)
             path = os.path.abspath(file).replace("\\", "/") if sys.platform == "win32" else file
             try:
@@ -702,7 +755,7 @@ def main():
                 with open(a.json, "w", encoding="utf-8") as f:
                     json.dump({"program": os.path.basename(a.program), "platform": platform.platform(),
                                "machine": platform.machine(), "cpus": os.cpu_count(), "size_asked": a.size,
-                               "runs": a.runs, "pages": a.pages, "steps": a.steps, "quiet_start_s": a.quiet_start,
+                               "scale": a.scale, "geometry": a.geometry, "runs": a.runs, "pages": a.pages, "zooms": a.zooms, "steps": a.steps, "quiet_start_s": a.quiet_start,
                                "quiet_page_s": a.quiet_page, "files_asked": len(a.files), "files": results}, f, indent=1)
     finally:
         screen.close()
