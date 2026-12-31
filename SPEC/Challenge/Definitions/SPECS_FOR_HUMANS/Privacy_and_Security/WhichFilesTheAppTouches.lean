@@ -21,7 +21,8 @@ the window, a file that macOS hands to the viewer because the user opened it wit
 or the command line (next entry), and written only with an earlier
 writable permission (from a save dialog, a confirmation or an inspector output setting) or
 directly inside an inspector output folder; questions about a path (does it exist, its size, its full name and so on) name only a
-permitted path, a name an earlier allowed question returned, or the folder of one of those; an
+permitted path, a name an earlier allowed question returned, or the folder of one of those, except that the
+viewers look at startup whether their own worker program is there; an
 overwrite confirmation names a permitted path; and font files are read only during startup.
 Folders are listed only while a file chooser is open that the lean-gtk viewer draws in its own window,
 and only a folder this chooser started at or has shown, or one above; and the X authority file,
@@ -86,7 +87,8 @@ def fs_ops_covered : Prop :=
 /--PRIMARY SPEC
 The record of files touched that a Lean program keeps lists, in order, every file read, write,
 folder creation, path question and folder listing the model issues, plus the font files and the X
-authority file reported at startup, with nothing added or left out; an attempt that then fails is still
+authority file reported at startup, with nothing added or left out but one thing: the viewers' look at startup
+whether their own worker program is there is not listed. An attempt that then fails is still
 listed, except for the two startup reads, which are listed as the interpreter reports them. File work inside an
 operation's own implementation (such as a safe save's temporary file) is not listed separately,
 and the worker keeps its own record, so its font read is not in the viewer's list. Showing the

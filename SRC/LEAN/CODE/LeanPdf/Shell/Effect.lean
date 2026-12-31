@@ -1948,9 +1948,18 @@ theorem chooser_from_trace (mc : MonitorConfig) (l : List Event) (c : Chooser)
     | refuse o x => exact grow c h rfl rfl (.inl rfl)
     | callback a => exact grow c h rfl rfl (.inl rfl)
 
-/-- The target of an issued overwrite confirmation. -/
+/-- The target of an overwrite confirmation: of the question that a dialog of the interpreter asks, or of the
+lean-gtk viewer's report that the user agreed in a question of its own. -/
+def Op.confirmTarget {α : Type} : Op α → Option Grant
+  | .askChoice _ target => target
+  | .windowAnswer a => match a with
+    | .overwrite t => some t
+    | _ => none
+  | _ => none
+
+/-- `Op.confirmTarget` of an issued operation. -/
 def Event.confirmTarget : Event → Option Grant
-  | .issue (.askChoice _ (some t)) => some t
+  | .issue o => o.confirmTarget
   | _ => none
 
 /-- **Every operation with a file-system capability is a read, a write, a metadata query, the
@@ -1974,7 +1983,7 @@ program, for an event `e` with the events `pre` before it:
   a resolved name of an allowed query, or its folder);
 * the startup font read comes before any event that ends startup (handler installed,
   confinement, `endStartup`);
-* an overwrite confirmation's target was minted in `pre`;
+* an overwrite confirmation's target was minted in `pre`, also when the lean-gtk viewer reports it;
 * a folder is listed only while a file chooser of the lean-gtk viewer is open, and it is a folder that
   this chooser knows (its first one, or one seen in a listing) or one above (`ChooserShows`);
 * the X authority file is read before any event that ends startup.
@@ -2048,11 +2057,14 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
   · intro t ht
     cases e with
     | issue o =>
-      cases o <;> simp [Event.confirmTarget] at ht
-      rename_i spec t'
-      cases t' <;> simp at ht
-      subst ht
-      exact minted _ (List.contains_iff_mem.1 (Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2))
+      have hc := (Policy.check_allow (reach_issue_checked hr he)).2
+      cases o <;> simp [Event.confirmTarget, Op.confirmTarget] at ht
+      · subst ht
+        exact minted _ (List.contains_iff_mem.1 (Decision.need_allow hc))
+      · rename_i a
+        cases a <;> simp at ht
+        subst ht
+        exact minted _ (List.contains_iff_mem.1 (Decision.need_allow hc))
     | _ => simp [Event.confirmTarget] at ht
   · intro path hp
     cases e with
