@@ -2395,4 +2395,5 @@ example : LeanPdfSpec.viewer_file_requests_allowed := LeanPdf.Proofs.viewer_file
 -- The lag on a Mac (30.c11): the search for the nearest character and the reader of the wire format in machine
 -- numbers equal the exact definitions (`@[csimp]`).
 #print axioms LeanPdf.Shell.App.Select.nearest_eq_nearestFast
+#print axioms LeanPdf.Shell.App.Select.matchAt_eq_matchAtFast
 #print axioms LeanPdf.Shell.FfiView.getI64_eq_getI64Fast

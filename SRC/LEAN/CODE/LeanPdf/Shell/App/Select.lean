@@ -587,6 +587,52 @@ def matchAt (hay : Array (Char × Nat)) (q : Array Char) (k : Nat) : Bool :=
   decide (k + q.size ≤ hay.size) &&
     (List.range q.size).all fun j => (hay[k + j]?).map Prod.fst == q[j]?
 
+/-- Whether the last `n` characters of `q` stand in `hay` where a match at `k` has them; it stops at the first
+that does not. -/
+def matchLast (hay : Array (Char × Nat)) (q : Array Char) (k : Nat) (h : k + q.size ≤ hay.size) :
+    (n : Nat) → n ≤ q.size → Bool
+  | 0, _ => true
+  | n + 1, hn =>
+    (hay[k + (q.size - (n + 1))]'(by omega)).1 == q[q.size - (n + 1)]'(by omega) && matchLast hay q k h n (by omega)
+
+/-- **`matchAt` without a list for each position**: most positions of a page differ from the query in the first
+character, and every key in the find bar asks at all of them. -/
+def matchAtFast (hay : Array (Char × Nat)) (q : Array Char) (k : Nat) : Bool :=
+  if h : k + q.size ≤ hay.size then matchLast hay q k h q.size (Nat.le_refl _) else false
+
+private theorem matchLast_iff {hay : Array (Char × Nat)} {q : Array Char} {k : Nat} (h : k + q.size ≤ hay.size) :
+    ∀ (n : Nat) (hn : n ≤ q.size), matchLast hay q k h n hn = true ↔
+      ∀ j, q.size - n ≤ j → j < q.size → (hay[k + j]?).map Prod.fst = q[j]? := by
+  intro n
+  induction n with
+  | zero => intro hn; simp only [matchLast, true_iff]; intro j a b; omega
+  | succ n ih =>
+    intro hn
+    have at' : ∀ j (hj : j < q.size), ((hay[k + j]?).map Prod.fst = q[j]?) ↔ (hay[k + j]'(by omega)).1 = q[j] := by
+      intro j hj
+      rw [Array.getElem?_eq_getElem (by omega), Array.getElem?_eq_getElem hj]
+      simp
+    rw [matchLast, Bool.and_eq_true, ih, beq_iff_eq, ← at' _ (by omega)]
+    constructor
+    · intro ⟨a, b⟩ j l r
+      by_cases e : j = q.size - (n + 1)
+      · rw [e]; exact a
+      · exact b j (by omega) r
+    · intro a
+      exact ⟨a _ (Nat.le_refl _) (by omega), fun j l r => a j (by omega) r⟩
+
+/-- **The fast comparison is the same function**, so all compiled callers of `matchAt` run it. -/
+@[csimp] theorem matchAt_eq_matchAtFast : @matchAt = @matchAtFast := by
+  funext hay q k
+  unfold matchAtFast
+  split
+  · rename_i h
+    rw [Bool.eq_iff_iff, matchLast_iff h]
+    simp only [matchAt, h, decide_true, Bool.true_and, List.all_eq_true, List.mem_range, beq_iff_eq]
+    exact ⟨fun a j _ r => a j r, fun a j r => a j (by omega) r⟩
+  · rename_i h
+    simp [matchAt, h]
+
 /-- All start positions of `q` in `hay`, ascending (overlapping matches included; none for an
 empty query). -/
 def findAll (hay : Array (Char × Nat)) (q : Array Char) : List Nat :=
@@ -878,6 +924,8 @@ private def paraCells : Array Cell := cellsOf {} (Text.layout {} para).1
   (ix.hits (normQuery "l")).size == 3 && (ix.hits (normQuery "xyz")).size == 0 &&
     (ix.hits (normQuery "  ")).size == 0
 #guard findAll #[('a', 0), ('a', 1), ('a', 2)] #['a', 'a'] == [0, 1]
+-- The fast comparison at a hit, at a miss in the first and in the last character, and over the end.
+#guard (List.range 5).map (matchAtFast #[('a', 0), ('b', 1), ('a', 2), ('c', 3)] #['a', 'b']) == [true, false, false, false, false]
 -- Task 12.5: invisible (`Tr 3`) glyphs are counted by the copy's hidden-character count.
 private def ocrSample : List Glyph :=
   sample.take 5 ++ ((sample.drop 5).take 5).map fun g => { g with visible := false }
