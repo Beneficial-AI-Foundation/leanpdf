@@ -6,6 +6,9 @@ app). `SRC/TOOLS/viewer-corpus.sh` drives the compiled `viewer` over every PDF i
 measured numbers. The viewer itself is not changed for this: the driver only uses what the
 running viewer already offers (its Tk interpreter, its menus, key and mouse bindings).
 
+**The lean-gtk viewer** (`viewer-gtk`, phase 30) has its own script and its own results at the end of this
+file: [The lean-gtk viewer](#the-lean-gtk-viewer-task-3015). Everything before that section is about the Tk viewer.
+
 ## Running it
 
     lake build viewer-test             # the viewer plus its test hooks (task 17.4a)
@@ -337,3 +340,156 @@ Time-to-display per page as defined above; open = File > Open (parse + first pag
 | www.ntsb.gov-MIR2301 | 12 | 317 | 114 | 158 | 292 | 193 |
 | www.ntsb.gov-RAR0801 | 36 | 74 | 77 | 103 | 107 | 328 |
 | www.uscis.gov-g-1145 | 1 | 105 | 98 | 98 | 98 | 117 |
+
+## The lean-gtk viewer (task 30.15)
+
+`SRC/TOOLS/gui-corpus.sh` is the same check for `viewer-gtk`: the same files, window size and thresholds.
+
+    lake build viewer-gtk-test worker inspect
+    SRC/TOOLS/gui-corpus.sh [--jobs N] [--json OUT] [--out DIR] [--corpus DIR] [--timeout SEC] \
+                          [--no-session] [--no-corpus] [--no-again] [FILE.pdf ...]
+
+### How it drives the viewer
+
+* `viewer-gtk-test --drive=LOG FILE` is the viewer with its real host, monitor and worker, on an X server
+  of its own (Xvfb). Around the unchanged program the driver adds one thing: when the view is complete it
+  gives the next command (`Go > Next page`, or the next step of a session). See `SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/Corpus.lean`.
+* The view is complete when the pages in view and one on each side are drawn, as for the Tk viewer.
+* **Asked for to there** is the time from the request for the picture of a page to its answer in the program:
+  the Tk figure "time-to-display" without the painting of the window, which takes one more frame.
+* **Open** is from the start of the program to the first complete view, with the start of the worker and the
+  neighbour pages. The Tk figure is `File > Open` in a running viewer, so the two are not comparable.
+* **Turn** is the longest time between two waits of the event loop, in which the window stands still. One
+  over 5 s is a hang.
+* Memory is the peak (`VmHWM`) of the viewer and of its worker, separately.
+* Four files run at a time. Every file with a page over 300 ms is then measured again alone, and those
+  numbers count.
+
+### Results
+
+2026-12-27, Linux sandbox (aarch64, 8 cores, Xvfb), `--jobs 4`, 2 min 51 s; another agent was working on the
+machine (load 2 to 4). 22 files were measured again alone.
+
+| | |
+|---|---|
+| files opened | **81 / 81** |
+| pages displayed | **2,450 / 2,450**, none with an error, none drawn partly |
+| asked for to there, all pages | median **50 ms**, p95 **192 ms**, max **1,567 ms** (`arxiv-1303.5076`, p. 23) |
+| pages over 500 ms / over 1 s / over 5 s | 13 / 5 / **0** |
+| Next page to complete view | median 57 ms, p95 207 ms, max 1,578 ms |
+| start to first complete view | median 189 ms, max 535 ms |
+| hangs | **0**; longest turn of the window 50 ms |
+| crashes, other exit codes, refusals of the monitor | **0 / 0 / 0** |
+| peak memory | viewer **222 MiB** (`arxiv-2112.10752`), worker **272 MiB** (`arxiv-1303.5076`) |
+| sessions | **3 / 3**, with the steps below |
+
+All thresholds hold. **No file that the Tk viewer shows is missing here**: it also shows 81 files and 2,450
+pages. The slow pages are the ones known from the Tk viewer (vector drawings, F2 above).
+
+**The sessions** (extended by task 30.15a) go over the same three papers and words as those of the Tk viewer: open, an
+entry of the outline (the page changes), Back, search, a double click on the hit, copy, search and select again,
+highlight, a note about the word (with a highlight selected it is its comment), Undo until nothing is unsaved, the last
+page, zoom in, close, quit. 3 / 3 pass.
+
+* **Copy** needs a real key: lean-gtk writes the clipboard only then. The script presses Ctrl+C with `xdotool`, a
+  Tcl program reads the clipboard, and its text must be what the viewer says is selected and contain the word. All
+  other steps are given to the program as the messages that its menus, keys and clicks send. The note typed with
+  real keys is `gui.marks.highlight-note` of `SRC/TOOLS/gui-smoke.sh`.
+* Not checked here, but in the Tk sessions: a note on half of the hit, one at a point, and dragging the icons.
+  `viewer-gtk-test` has them on small documents (`gui.marks.highlight-note/notes`, `gui.note.move`).
+* Saving and opening the saved copy again are steps too since 30.14. `inspect` reads the saved file: the old bytes are its
+  beginning, it opens by the strict path, and it has both marks.
+
+The whole run was repeated with these sessions on the same day (nothing else ran, load about 1.3): 81 / 81 files, 2,450 /
+2,450 pages, median 46 ms, p95 185 ms, max 1,546 ms, no hang, crash or refusal; all thresholds hold. The tables show the
+first run.
+
+On 2026-12-28 both viewers went over the same 81 files in turn, twice each, one file at a time (task 30.21). The new viewer
+had a median of 40 ms and a p95 of 239 and 241 ms; all thresholds hold for both. The comparison is in
+[viewer-baseline.md](viewer-baseline.md#the-new-viewer-beside-the-existing-ones-3021).
+
+### Per file
+
+| file | pages | open ms | median ms | p95 ms | max ms | viewer MiB | worker MiB |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| arxiv-0704.0001 | 37 | 286 | 75 | 193 | 217 | 92 | 62 |
+| arxiv-0712.3572 | 14 | 202 | 58 | 156 | 156 | 86 | 46 |
+| arxiv-0801.0001 | 10 | 169 | 33 | 108 | 108 | 92 | 39 |
+| arxiv-0805.0004 | 21 | 305 | 67 | 310 | 376 | 92 | 71 |
+| arxiv-0812.0001 | 11 | 173 | 71 | 185 | 185 | 104 | 60 |
+| arxiv-0903.0001 | 20 | 115 | 41 | 42 | 73 | 87 | 44 |
+| arxiv-0905.0002 | 45 | 175 | 56 | 61 | 138 | 89 | 38 |
+| arxiv-1003.0001 | 14 | 178 | 101 | 284 | 284 | 91 | 59 |
+| arxiv-1008.0003 | 13 | 239 | 73 | 252 | 252 | 89 | 48 |
+| arxiv-1101.00001 | 12 | 189 | 81 | 282 | 282 | 101 | 70 |
+| arxiv-1105.2345 | 10 | 183 | 96 | 139 | 139 | 98 | 59 |
+| arxiv-1207.7214 | 38 | 190 | 61 | 75 | 124 | 86 | 44 |
+| arxiv-1207.7235 | 42 | 138 | 42 | 59 | 93 | 88 | 55 |
+| arxiv-1212.00001 | 11 | 125 | 41 | 88 | 88 | 90 | 61 |
+| arxiv-1301.3781 | 12 | 155 | 42 | 106 | 106 | 90 | 42 |
+| arxiv-1303.5076 | 69 | 453 | 82 | 876 | 1567 | 124 | 272 |
+| arxiv-1406.2661 | 9 | 144 | 57 | 122 | 122 | 93 | 58 |
+| arxiv-1409.0003 | 30 | 88 | 58 | 71 | 73 | 101 | 55 |
+| arxiv-1409.0473 | 15 | 207 | 45 | 136 | 136 | 90 | 47 |
+| arxiv-1409.1556 | 14 | 168 | 58 | 108 | 108 | 98 | 45 |
+| arxiv-1412.6980 | 15 | 188 | 57 | 154 | 154 | 87 | 47 |
+| arxiv-1502.03167 | 11 | 176 | 58 | 120 | 120 | 109 | 54 |
+| arxiv-1503.02531 | 9 | 158 | 42 | 104 | 104 | 95 | 45 |
+| arxiv-1505.00001 | 4 | 287 | 104 | 258 | 258 | 84 | 65 |
+| arxiv-1512.03385 | 12 | 216 | 60 | 170 | 170 | 91 | 46 |
+| arxiv-1602.03837 | 16 | 257 | 59 | 227 | 227 | 91 | 63 |
+| arxiv-1603.04467 | 19 | 193 | 60 | 125 | 125 | 92 | 54 |
+| arxiv-1706.00001 | 10 | 280 | 74 | 240 | 240 | 82 | 46 |
+| arxiv-1706.03762 | 15 | 298 | 51 | 246 | 246 | 95 | 58 |
+| arxiv-1711.05101 | 19 | 210 | 61 | 289 | 289 | 94 | 62 |
+| arxiv-1807.06209 | 73 | 261 | 81 | 212 | 517 | 108 | 185 |
+| arxiv-1808.00001 | 20 | 242 | 92 | 184 | 211 | 88 | 51 |
+| arxiv-1810.04805 | 16 | 269 | 58 | 207 | 207 | 87 | 44 |
+| arxiv-1904.00001 | 20 | 185 | 46 | 88 | 137 | 90 | 40 |
+| arxiv-1912.01703 | 12 | 173 | 50 | 118 | 118 | 87 | 48 |
+| arxiv-2005.14165 | 75 | 486 | 46 | 389 | 702 | 103 | 168 |
+| arxiv-2006.00001 | 11 | 416 | 64 | 374 | 374 | 84 | 62 |
+| arxiv-2006.11239 | 25 | 323 | 106 | 271 | 276 | 112 | 80 |
+| arxiv-2010.11929 | 22 | 211 | 68 | 166 | 541 | 99 | 65 |
+| arxiv-2106.09685 | 26 | 189 | 47 | 138 | 370 | 90 | 116 |
+| arxiv-2111.00001 | 13 | 220 | 97 | 282 | 282 | 99 | 71 |
+| arxiv-2112.10752 | 45 | 535 | 226 | 483 | 741 | 222 | 121 |
+| arxiv-2201.11903 | 43 | 218 | 43 | 79 | 152 | 88 | 45 |
+| arxiv-2203.02155 | 68 | 262 | 45 | 76 | 246 | 92 | 77 |
+| arxiv-2209.00001 | 19 | 180 | 60 | 170 | 170 | 98 | 63 |
+| arxiv-2210.00002 | 48 | 125 | 31 | 873 | 1452 | 110 | 147 |
+| arxiv-2302.13971 | 27 | 380 | 36 | 94 | 348 | 90 | 49 |
+| arxiv-2303.08774 | 100 | 165 | 43 | 95 | 228 | 101 | 62 |
+| arxiv-2304.00001 | 5 | 209 | 124 | 169 | 169 | 89 | 61 |
+| arxiv-2307.09288 | 77 | 280 | 64 | 336 | 1298 | 122 | 113 |
+| arxiv-2308.00001 | 17 | 153 | 42 | 106 | 106 | 91 | 41 |
+| arxiv-2401.00001 | 16 | 193 | 75 | 378 | 378 | 91 | 84 |
+| arxiv-2402.00003 | 5 | 297 | 108 | 248 | 248 | 83 | 45 |
+| arxiv-2405.00001 | 6 | 190 | 83 | 123 | 123 | 96 | 67 |
+| arxiv-2412.19437 | 53 | 158 | 46 | 452 | 460 | 90 | 74 |
+| arxiv-2501.12948 | 86 | 143 | 44 | 112 | 398 | 95 | 68 |
+| arxiv-2504.00001 | 8 | 207 | 65 | 155 | 155 | 93 | 43 |
+| arxiv-2507.00001 | 25 | 200 | 59 | 106 | 154 | 86 | 40 |
+| arxiv-2508.00001 | 3 | 144 | 73 | 106 | 106 | 82 | 13 |
+| arxiv-2511.00001 | 52 | 101 | 42 | 59 | 60 | 90 | 40 |
+| arxiv-2512.00001 | 4 | 249 | 120 | 202 | 202 | 88 | 67 |
+| arxiv-2601.00001 | 44 | 130 | 61 | 208 | 242 | 104 | 75 |
+| arxiv-2602.00001 | 21 | 214 | 58 | 102 | 136 | 86 | 42 |
+| arxiv-2603.00001 | 29 | 163 | 41 | 72 | 104 | 90 | 43 |
+| arxiv-astro-ph_0603449 | 91 | 132 | 41 | 58 | 88 | 106 | 69 |
+| arxiv-astro-ph_9805201 | 72 | 124 | 41 | 62 | 90 | 118 | 64 |
+| arxiv-astro-ph_9812133 | 33 | 167 | 57 | 119 | 170 | 93 | 57 |
+| arxiv-cond-mat_0410550 | 5 | 158 | 80 | 179 | 179 | 88 | 61 |
+| arxiv-cs_0410012 | 8 | 203 | 112 | 250 | 250 | 89 | 63 |
+| arxiv-gr-qc_0507012 | 12 | 90 | 26 | 55 | 55 | 97 | 45 |
+| arxiv-hep-th_9711200 | 22 | 109 | 41 | 44 | 73 | 100 | 46 |
+| arxiv-math_0211159 | 39 | 113 | 42 | 49 | 75 | 101 | 55 |
+| arxiv-math_0303109 | 22 | 191 | 57 | 92 | 140 | 94 | 39 |
+| arxiv-quant-ph_9508027 | 28 | 107 | 43 | 49 | 72 | 96 | 46 |
+| www.ntsb.gov-AAR0501 | 120 | 129 | 41 | 64 | 471 | 102 | 74 |
+| www.ntsb.gov-AAR0701 | 173 | 180 | 44 | 94 | 229 | 106 | 62 |
+| www.ntsb.gov-AAR1201 | 74 | 142 | 44 | 75 | 147 | 107 | 64 |
+| www.ntsb.gov-AIR2201 | 11 | 259 | 57 | 206 | 206 | 99 | 51 |
+| www.ntsb.gov-MIR2301 | 12 | 465 | 81 | 406 | 406 | 92 | 58 |
+| www.ntsb.gov-RAR0801 | 36 | 106 | 57 | 79 | 80 | 90 | 55 |
+| www.uscis.gov-g-1145 | 1 | 113 | 71 | 71 | 71 | 77 | 12 |

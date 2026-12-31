@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LeanPDF Preview (lean-gtk)
+Comment=View and annotate PDF documents (preview of a new window)
+Exec=leanpdf-gtk %f
+Icon=leanpdf-gtk
+Terminal=false
+Categories=Office;Viewer;
+StartupWMClass=LeanPDF

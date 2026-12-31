@@ -50,7 +50,7 @@ jobs:
       # a Windows path (cygpath -w), not Git Bash's /c/... form.
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
           mkdir -p "$shim"
           printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
@@ -218,7 +218,7 @@ jobs:
       # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
           mkdir -p "$shim"
           printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
@@ -404,7 +404,7 @@ jobs:
       # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
           mkdir -p "$shim"
           printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
@@ -498,6 +498,15 @@ jobs:
             echo "== $f"; "$od" -p "$f" | grep -i 'DLL Name' | sort -u
           done
 
+      # Task 30.24: what our code in the Tk viewer and its worker refers to and calls, their import tables, and those of
+      # the Tcl/Tk DLLs that were staged. `--table` prints all of it.
+      - name: Capability scan of the viewer, the worker and the Tcl/Tk DLLs
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 15
+        run: |
+          python -I SRC/TOOLS/capability-scan.py --table --require viewer --require worker \
+            --dll-dir "$(cygpath -m "$STAGE")/bin"
+
       # The smoke on the runner's interactive desktop (no Xvfb on Windows). No TCL_LIBRARY or
       # TK_LIBRARY: the staged layout must be enough.
       - name: Viewer smoke on the runner's desktop (cases 1, 1a, dropped files)
@@ -534,3 +543,253 @@ jobs:
           [ ! -e "$p" ] || { echo "::error::$p was not removed"; rm -rf "$p"; rc=1; }
           mv "$p.aside" "$p"
           exit "$rc"
+
+  # Task 30.17a: the lean-gtk viewer: its window calls, its host, the program that
+  # ships and its test program on the runner's desktop. A job and a cache of its own. What stands after the
+  # build runs also when a step before it failed: each says something else about the viewer.
+  windows-gtk:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # The worker's C object, the icon and lean-gtk's Win32 shim need the Windows headers (Lean has none).
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64)
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+
+      # LEANPDF_CLANG64 is read by our lakefile and by capability-scan.py, LGTK_CLANG64 by lean-gtk's:
+      # without it lean-gtk compiles a window that refuses to open.
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "LGTK_CLANG64=$env_w" >> "$GITHUB_ENV"
+          ls "$(cygpath -u "$env_w")/bin" | grep -E '^(clang|llvm-nm|llvm-objdump|windres)\.exe$'
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # lean-gtk's lakefile starts `python3`, and the runner's Python is only called python.exe.
+      - name: Provide python3
+        run: |
+          set -euo pipefail
+          dir="$(dirname "$(command -v python)")"
+          [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
+          cygpath -w "$dir" >> "$GITHUB_PATH"
+          "$dir/python3.exe" --version
+
+      # A cache of its own, as `viewer-gtk` in ci.yml. actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-windows-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-windows-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      - name: Build
+        id: build
+        run: lake build LeanPdfGtk LeanPdfGtkWin windowsGtkLib worker
+
+      - name: Build viewer-gtk-win.exe and its test program
+        id: app
+        run: |
+          lake build windowsGtkApp
+          ls -la .lake/build/bin
+          # Lake passes the link arguments in a response file; its non-object lines are the flags.
+          grep -vE '\.(o|noexport)"$' .lake/build/bin/viewer-gtk-win.exe.rsp
+
+      # The programs find their DLLs without a path entry: all are parts of Windows. Any other name is a
+      # DLL that a user does not have (libc++, winpthread, Lean's own).
+      - name: DLL imports of the programs
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          od="$(cygpath -u "$LEANPDF_CLANG64")/bin/llvm-objdump.exe"
+          rc=0
+          for f in .lake/build/bin/viewer-gtk-win.exe .lake/build/bin/worker.exe; do
+            echo "== $f"
+            "$od" -p "$f" > "$RUNNER_TEMP/imports.txt"
+            grep -E '^Subsystem' "$RUNNER_TEMP/imports.txt" || true
+            dlls="$(tr -d '\r' < "$RUNNER_TEMP/imports.txt" | sed -n 's/^ *DLL Name: *//p' | sort -fu)"
+            [ -n "$dlls" ] || { echo "::error::no imports found in $f"; rc=1; }
+            while read -r dll; do
+              case "${dll,,}" in
+                api-ms-win-crt-*.dll|kernel32.dll|user32.dll|gdi32.dll|shell32.dll|ole32.dll|advapi32.dll) ;;
+                bcrypt.dll|crypt32.dll|ws2_32.dll|iphlpapi.dll|userenv.dll|dbghelp.dll|psapi.dll|icu.dll) ;;
+                ucrtbase.dll|ntdll.dll) ;;
+                *) echo "::error::$f imports $dll"; rc=1 ;;
+              esac
+              echo "$dll"
+            done <<< "$dlls"
+          done
+          exit "$rc"
+
+      - name: Capability scan of the binaries
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 15
+        run: python -I SRC/TOOLS/capability-scan.py --table --require viewer-gtk-win --require worker
+
+      # Small programs with one fault each, compiled here (task 30.24).
+      - name: Planted faults for the capability scan
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: python -I SRC/TOOLS/capability-scan.py --self-test --need pe
+
+      # The scan of the Lean code, and the types of our window calls against lean-gtk's. Called directly:
+      # the whole of check-hygiene.sh runs in ci.yml's `viewer-gtk`.
+      - name: Capability scan of the Lean code
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          lake build +LeanPdfViewer +LeanPdfWorker +LeanPdfInspect LeanPdfFfi LeanPdfGtkMac +LeanPdfViewerGtk \
+            +LeanGtk.Driver.Posix +LeanGtk.Driver.Shm +LeanGtk.Driver.Assets +LeanGtk.Driver.Mac +LeanGtk.Driver.Win
+          lake env lean --run SRC/LEAN/TOOLS/capscan.lean
+
+      # actions/cache v4.2.0
+      - name: Cache pinned corpus files
+        if: ${{ !cancelled() }}
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        # As in `windows-asserts`: a server that refuses one file does not end the job. The windows below need
+        # arxiv-1706.03762.pdf, and fail without it.
+        run: python -I SRC/TOOLS/corpus/pinned.py --fetch || echo "::warning::the pinned corpus is not complete here"
+
+      # The runner's desktop is a real one. The program's own watchdog ends it after 180 s.
+      - name: "Real window: the program plays its own input"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          .lake/build/bin/viewer-gtk-win-smoke.exe "$(cygpath -m "$RUNNER_TEMP")/windows-gtk" \
+            SRC/TEST/corpus/files/arxiv-1706.03762.pdf
+
+      - name: "Real window: the shipped program, seen from outside, and closed"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          python -I SRC/NATIVE/windows/gtk/window.py .lake/build/bin/viewer-gtk-win.exe \
+            SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$(cygpath -m "$RUNNER_TEMP")/windows-gtk"
+
+      # A document of one page, so that marking all of its text and saving it takes no time.
+      - name: "Real window: the dialogs of Windows save a file and open one"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 6
+        run: |
+          python -I SRC/NATIVE/windows/gtk/window.py --dialogs .lake/build/bin/viewer-gtk-win-smoke.exe \
+            SRC/TEST/golden/text/latin.pdf "$(cygpath -m "$RUNNER_TEMP")/windows-gtk-dialogs"
+
+      # Control with +, - and 0 on three keyboards and the number pad (task 30.49), and the zoom that comes of it.
+      - name: "Real window: real keys zoom"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          python -I SRC/NATIVE/windows/gtk/window.py --keys .lake/build/bin/viewer-gtk-win-smoke.exe \
+            SRC/TEST/golden/text/latin.pdf "$(cygpath -m "$RUNNER_TEMP")/windows-gtk-keys"
+
+      # The scripted sessions of the other systems, and files on the real disk (`gui.save.*/disk`,
+      # `gui.save.targets/held`): no window. Workers are killed, suspended and replaced with what Windows has
+      # (Gui/Test/System.lean); only cases that need the folder of papers may be skipped.
+      - name: Link viewer-gtk-test
+        id: headless
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: lake build viewer-gtk-test worker
+
+      - name: Scripted sessions without a window
+        if: ${{ !cancelled() && steps.headless.outcome == 'success' }}
+        timeout-minutes: 20
+        run: .lake/build/bin/viewer-gtk-test.exe --jobs=3
+
+      # Task 30.23: the preview bundle of a release (release.yml), packed from what is built above, so that a pull
+      # request shows it. `--no-build` starts no build of its own.
+      - name: Pack the preview bundle
+        id: pack
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          lake build worker-probe
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/windows/build-gtk.sh --no-build "$(cygpath -u "$RUNNER_TEMP")/bundle"
+
+      - name: "Real window: the unpacked bundle"
+        id: used
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          there="$temp/used é 100%"
+          python -I -m zipfile -e "$temp/bundle/LeanPDF-gtk-windows-x86_64.zip" "$there"
+          python -I SRC/NATIVE/windows/gtk/window.py "$there/LeanPDF-gtk/LeanPDF-gtk.exe" \
+            SRC/TEST/golden/text/latin.pdf "$temp/windows-gtk-bundle"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the preview bundle
+        if: ${{ !cancelled() && steps.used.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-windows-x86_64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+          retention-days: 7
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs and pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-gtk
+          path: |
+            ${{ runner.temp }}/windows-gtk/*.png
+            ${{ runner.temp }}/windows-gtk/*.log
+            ${{ runner.temp }}/windows-gtk-dialogs/*.png
+            ${{ runner.temp }}/windows-gtk-dialogs/*.log
+            ${{ runner.temp }}/windows-gtk-keys/*.png
+            ${{ runner.temp }}/windows-gtk-keys/*.log
+            ${{ runner.temp }}/windows-gtk-bundle/*.png
+            ${{ runner.temp }}/windows-gtk-bundle/*.log
+            .lake/build/bin/viewer-gtk-win.exe.rsp
+            .lake/build/gui-test/**/*.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

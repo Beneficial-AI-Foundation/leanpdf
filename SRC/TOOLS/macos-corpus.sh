@@ -63,7 +63,7 @@ fi
 
 # The corpus: given files, --corpus DIR (verified), SRC/TEST/corpus/files, or a fetch.
 if [ ${#files[@]} -eq 0 ]; then
-  dir="${corpus:-corpus/files}"
+  dir="${corpus:-SRC/TEST/corpus/files}"
   if [ -z "$corpus" ] && ! ls SRC/TEST/corpus/files/*.pdf >/dev/null 2>&1 && [ "$fetch" = 1 ]; then
     echo "macos-corpus: SRC/TEST/corpus/files is empty; fetching (python3 -I SRC/TOOLS/corpus/fetch.py)"
     python3 -I SRC/TOOLS/corpus/fetch.py || echo "macos-corpus: the fetch failed (network?)" >&2

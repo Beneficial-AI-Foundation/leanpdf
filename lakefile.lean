@@ -142,11 +142,11 @@ def currentTkLinkArgs : IO (Array String) := do
 def tkLinkArgs : Array String := run_io currentTkLinkArgs
 
 /-- The package version, read from the app's one version line `Menu.appVersion`
-(`SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean`, task 19.8): the About boxes show that constant, so
+(`SRC/LEAN/CODE/LeanPdf/Shell/App/Menu/Commands.lean`, task 19.8): the About boxes show that constant, so
 the version is written once. A change there reaches Lake when this file is next reconfigured
 (`lake build -R`); nothing at run time reads the package version. -/
 def appVersion : StdVer :=
-  let src := include_str "SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean"
+  let src := include_str "SRC/LEAN/CODE/LeanPdf/Shell/App/Menu/Commands.lean"
   let rest := (src.splitOn "def appVersion : String := \"").getD 1 ""
   match StdVer.parse (rest.takeWhile (· != '"')).toString with
   | .ok v => v
@@ -178,6 +178,9 @@ package «leanpdf» where
   -- warnings; no effect elsewhere.
   moreLeancArgs :=
     (if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]) ++ assertsLeancArgs
+  -- The same when a program is linked, or Lake marks it as made for macOS 99.0, unless the caller has set
+  -- MACOSX_DEPLOYMENT_TARGET as `packaging/macos/build-release.sh` does (found by the check of the bundles, 30.23).
+  moreLinkArgs := if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]
 
 require jpeg2000 from git
   "https://github.com/Beneficial-AI-Foundation/jpeg2000-lean.git" @
@@ -189,6 +192,24 @@ require jbig2 from git
   "39235238dc2881b75badc955aabc01d11b353d8d"
   with NameMap.empty.insert `libraryOnly "true"
 
+/-! ## lean-gtk (tasks 30.6, 30.27; ledger Decision D30 (11))
+
+The GUI toolkit of the second viewer, `viewer-gtk`, and of the specs and proofs about it. The pin is a
+commit on lean-gtk's main. `libraryOnly` keeps lean-gtk's own `Tests.*` modules and its test programs out.
+
+* A default build compiles those modules of it that `LeanPdfSpec` and `LeanPdfProof` need, and none of
+  its C. The viewer's programs and `GuiTests` are not default targets.
+* `viewer`, `worker`, `inspect`, `tests` and `fuzz` import no `LeanGtk` module, so they are linked without
+  lean-gtk. `SRC/TOOLS/hygiene.py` checks the imports in the sources, `SRC/LEAN/TOOLS/capscan.lean` the
+  built modules of the first three.
+* An offline build gets its source as a pinned archive (`veriapps-build.toml`): a new pin changes this
+  file, `lake-manifest.json` and that one. -/
+
+require «lean-gtk» from git
+  "https://github.com/Beneficial-AI-Foundation/lean-gtk.git" @
+  "fef55fd545f7b472b0bafc3f7d91d97d08f3136a"
+  with NameMap.empty.insert `libraryOnly "true"
+
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
 unverified shell modules it umbrella-imports (`SRC/LEAN/CODE/LeanPdf.lean`). It imports neither
 `LeanPdfSpec` nor `LeanPdfProof` (checked by `SRC/TOOLS/check-hygiene.sh`). `LeanPdfApp`,
@@ -197,7 +218,7 @@ its root name, so all `LeanPdf.*` modules must be found in one folder. -/
 @[default_target] lean_lib LeanPdf where
   srcDir := "SRC/LEAN/CODE"
 
-/-- What is promised about the program (Appendix C.1 `SPECS`): imports `LeanPdf.*` only. Its
+/-- What is promised about the program (Appendix C.1 `SPECS`): of our modules it imports `LeanPdf.*` only. Its
 modules are named by folder (Decisions 19.3): `SPECS_FOR_HUMANS.«Category».Topic` (primary specs,
 read by `SRC/TOOLS/specs_csv.py`), `SECONDARY_SPECS.Topic` and `MODELS.Name` (the reference
 definitions a statement needs), plus the umbrella `LeanPdfSpec`. -/
@@ -207,9 +228,11 @@ definitions a statement needs), plus the umbrella `LeanPdfSpec`. -/
     .submodules `MODELS]
 
 /-- The proofs (Appendix C.1 `PROOFS`): `LeanPdfProof.Spec.*`, the former `LeanPdf/Spec/` files
-(namespaces `LeanPdf.Spec…` unchanged). Imports `LeanPdf.*` and `LeanPdfSpec.*`. -/
+(namespaces `LeanPdf.Spec…` unchanged), and `LeanPdfGtkProof.*`, the proofs about the lean-gtk viewer, which the
+umbrella `LeanPdfProof` imports. Imports `LeanPdf.*` and `LeanPdfSpec.*`. -/
 @[default_target] lean_lib LeanPdfProof where
   srcDir := "SRC/LEAN/PROOFS"
+  globs := #[.one `LeanPdfProof, .andSubmodules `LeanPdfGtkProof]
 
 /-- The pure, Tk-free part of the viewer shell: Tcl scripts as data and the proofs that
 quoting is injection-free. A default target so that `SRC/LEAN/TOOLS/axioms.lean` can audit its
@@ -286,6 +309,91 @@ which every `SRC/NATIVE/c/*.c` includes before `lean.h`; `buildO` traces only th
 def ourCTrace (pkg : Package) : JobM BuildTrace := do
   let header := pkg.dir / "SRC" / "NATIVE" / "c" / "leanpdf_assert.h"
   return (← getLeanTrace).mix (← computeTrace (TextFilePath.mk header))
+
+/-! ## The programs of the lean-gtk viewer (not default targets) -/
+
+/-- Windows only: the import libraries of lean-gtk's Win32 shim (its lakefile's `moreLinkArgs`, which Lake does
+not hand on to a package that uses it). Nothing elsewhere. -/
+def windowsGtkLinkArgs : Array String :=
+  if Platform.isWindows then #["-lgdi32", "-luser32", "-lshell32", "-lole32", "-ladvapi32"] else #[]
+
+/-- `SRC/NATIVE/c/file_mode.c` (task 30.14b): copies the rights of a file and asks whether a path may be
+written. An object of the lean-gtk viewer's programs alone, like `tkShim` of `viewer`: an `extern_lib`
+would be linked into every executable. -/
+target fileMode pkg : FilePath := do
+  let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "file_mode.c"
+  buildO (pkg.buildDir / "c" / "file_mode.o") src
+    (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
+    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags) (← nativeCc) (ourCTrace pkg)
+
+/-- `SRC/NATIVE/c/file_win.c` (task 30.17b): what `fileMode` is elsewhere, and more, for Windows. Like `workerSandbox`
+it needs the Windows headers, so the clang of MSYS2's CLANG64 compiles it (`winClang64`); without one, and on other
+systems, every function of it is an error. -/
+target fileWin pkg : FilePath := do
+  let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "file_win.c"
+  let oFile := pkg.buildDir / "c" / "file_win.o"
+  if let some env ← winClang64 then
+    let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString]
+    return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DLEANPDF_WIN_SDK"] ++ hardenFlags)
+      (env / "bin" / "clang.exe") (ourCTrace pkg)
+  buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
+    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags) (← nativeCc) (ourCTrace pkg)
+
+/-- The lean-gtk viewer (tasks 30.8, 30.9; `SRC/DOC/gtk-shell-design.md` §2.4): the display side of its
+interpreter and the program. -/
+lean_lib LeanPdfGtk where
+  srcDir := "SRC/LEAN/CODE"
+  roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main,
+    `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac,
+    `LeanPdf.Shell.Run.DisplayWin, `LeanPdf.Shell.Gui.HostWin]
+
+/-- The root module of the lean-gtk viewer for macOS (task 30.16a), without an executable: AppKit owns the
+process's `main`, so `SRC/NATIVE/macos/gtk/build.sh` links it (`macosGtkApp`). -/
+lean_lib LeanPdfGtkMac where
+  srcDir := "SRC/LEAN/APPS"
+  roots := #[`LeanPdfViewerGtkMac]
+
+/-- The root module of the lean-gtk viewer for Windows (task 30.17a); `windowsGtkApp` links it. -/
+lean_lib LeanPdfGtkWin where
+  srcDir := "SRC/LEAN/APPS"
+  roots := #[`LeanPdfViewerGtkWin]
+
+/-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. On Windows it
+has no display: see `windowsGtkApp`. -/
+lean_exe «viewer-gtk» where
+  srcDir := "SRC/LEAN/APPS"
+  root := `LeanPdfViewerGtk
+  moreLinkObjs := #[fileMode]
+
+/-- Test-only (task 30.8): the display operations through `Run.run` against a real X server
+(`SRC/LEAN/TEST/GuiTests/DisplayProbe.lean`). lean-gtk's C objects come with the import of any
+`LeanGtk` module. Never shipped. -/
+lean_exe «display-probe» where
+  srcDir := "SRC/LEAN/TEST"
+  root := `GuiTests.DisplayProbe
+  moreLinkObjs := #[fileMode]
+
+/-- Test-only (task 30.9): the program of `viewer-gtk` under an interpreter that writes down when it
+read input and when it sent pixels (`SRC/LEAN/TEST/GuiTests/FrameTimes.lean`). Never shipped. -/
+lean_exe «viewer-gtk-times» where
+  srcDir := "SRC/LEAN/TEST"
+  root := `GuiTests.FrameTimes
+  moreLinkObjs := #[fileMode]
+
+/-- Test-only (task 30.15): scripted sessions of the lean-gtk viewer without a display
+(`SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/`). It needs `worker` beside it. Never shipped. -/
+lean_exe «viewer-gtk-test» where
+  srcDir := "SRC/LEAN/APPS"
+  root := `LeanPdfViewerGtkTest
+  moreLinkObjs := #[fileMode, fileWin]
+  moreLinkArgs := windowsGtkLinkArgs
+
+/-- Test-only (task 30.10b): the pure checks of the lean-gtk viewer and the roots of the two programs
+above. Building it runs the checks. Every module under `SRC/LEAN/TEST/GuiTests/` belongs to it, so a
+new one needs no line here. -/
+lean_lib GuiTests where
+  srcDir := "SRC/LEAN/TEST"
+  globs := #[.submodules `GuiTests]
 
 /-- The worker's confinement object `oFile` from `SRC/NATIVE/c/worker_sandbox.c`, with the extra
 traced flags `defs`. Linux and macOS: the system `cc` with `-fPIC`, unchanged.
@@ -521,6 +629,112 @@ target macosApp pkg : FilePath := do
     proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
            env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
     return pkg.dir / "SRC" / "NATIVE" / "macos" / "build" / "LeanPdf.app"
+
+/-! ## The lean-gtk viewer's bundles; its other targets are declared above -/
+
+/-- `libleanpdfgtkmac.a`: what the viewer for macOS and its test program are linked with, but for the two
+programs' own modules and the AppKit shim (task 30.16a). Made like `macosFfi`: the object files of these
+modules and of all that they import, C included. It builds on every system. The linker takes of it only what
+is used: lean-gtk's sound, X11 and Wayland parts stay out. -/
+target macosGtkLib pkg : FilePath := do
+  let mut infos := #[]
+  for n in [`LeanPdf.Shell.Gui.HostMac, `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Views.Raster,
+      `LeanGtk.Tree.BundledFonts] do
+    let some mod ← findModule? n | error s!"module {n} not found"
+    infos := infos.push (← mod.linkInfoNoExport.fetch)
+  let mode ← fileMode.fetch
+  ((Job.collectArray infos).zipWith (·, ·) mode).bindM fun (is, mode) => do
+    let objs := (is.foldl (fun acc i => i.objs.foldl
+      (fun a o => if a.contains o then a else a.push o) acc) #[]).push mode
+    -- The list of the inputs, for `SRC/TOOLS/capability-scan.py`, as Lake writes one for an executable.
+    createParentDirs (pkg.staticLibDir / "libleanpdfgtkmac.rsp")
+    IO.FS.writeFile (pkg.staticLibDir / "libleanpdfgtkmac.rsp")
+      (objs.foldl (fun t o => t ++ s!"\"{o}\"\n") "")
+    buildStaticLib (pkg.staticLibDir / "libleanpdfgtkmac.a") (objs.map pure)
+
+/-- The modules of a test program `root` for a window of macOS or Windows that are in neither archive (task 30.21). -/
+def smokeModules (root : Lean.Name) : Array Lean.Name := #[root, `GuiTests.WindowTimes, `LeanPdf.Shell.Gui.Test.Corpus]
+
+/-- **The lean-gtk viewer for macOS** (task 30.16a): `SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app`. Lake builds
+the library, the two programs' modules and the worker, then runs `SRC/NATIVE/macos/gtk/build.sh`, which
+compiles the AppKit shim and makes the bundle. As `macosApp`: not traced, and an error off macOS. -/
+target macosGtkApp pkg : FilePath := do
+  unless Platform.isOSX do
+    error "macosGtkApp: the AppKit shim builds on macOS only; elsewhere use `lake build viewer-gtk worker`, \
+      and SRC/NATIVE/macos/gtk/fake.sh to try the program without AppKit"
+  let some root ← findModule? `LeanPdfViewerGtkMac | error "module LeanPdfViewerGtkMac not found"
+  let lib ← macosGtkLib.fetch
+  let mut rest := (← worker.fetch).mix (← root.c.fetch)
+  for n in smokeModules `GuiTests.MacSmoke do
+    let some mod ← findModule? n | error s!"module {n} not found"
+    rest := rest.mix (← mod.c.fetch)
+  (lib.mix rest).mapM fun _ => do
+    let buildSh := pkg.dir / "SRC" / "NATIVE" / "macos" / "gtk" / "build.sh"
+    proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
+           env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
+    return pkg.dir / "SRC" / "NATIVE" / "macos" / "gtk" / "build" / "LeanPdfGtk.app"
+
+/-- `libleanpdfgtkwin.a`: `macosGtkLib` for Windows (task 30.17a), with `fileWin` for `fileMode`. It builds on every
+system. **Linking from an archive keeps the sound shim out**: the linker takes only what is used, while Lake
+hands every C object of lean-gtk to the linker of a `lean_exe`. -/
+target windowsGtkLib pkg : FilePath := do
+  let mut infos := #[]
+  for n in [`LeanPdf.Shell.Gui.HostWin, `LeanPdf.Shell.Run.DisplayWin, `LeanPdf.Shell.Views.Raster,
+      `LeanGtk.Tree.BundledFonts] do
+    let some mod ← findModule? n | error s!"module {n} not found"
+    infos := infos.push (← mod.linkInfoNoExport.fetch)
+  let own ← fileWin.fetch
+  ((Job.collectArray infos).zipWith (·, ·) own).bindM fun (is, own) => do
+    let objs := (is.foldl (fun acc i => i.objs.foldl
+      (fun a o => if a.contains o then a else a.push o) acc) #[]).push own
+    -- The list of the inputs, for `SRC/TOOLS/capability-scan.py`, as Lake writes one for an executable.
+    createParentDirs (pkg.staticLibDir / "libleanpdfgtkwin.rsp")
+    IO.FS.writeFile (pkg.staticLibDir / "libleanpdfgtkwin.rsp")
+      (objs.foldl (fun t o => t ++ s!"\"{o.toString.replace "\\" "\\\\"}\"\n") "")
+    buildStaticLib (pkg.staticLibDir / "libleanpdfgtkwin.a") (objs.map pure)
+
+/-- The icon and name of `viewer-gtk-win.exe`: `viewer.rc` as for `viewer.exe`, with the other file name.
+lean-gtk gives the window the icon with the number 1. -/
+target viewerGtkResources pkg : FilePath := do
+  let rc := pkg.dir / "SRC" / "NATIVE" / "windows" / "viewer.rc"
+  let icoDir := pkg.dir / "SRC" / "DOC" / "branding"
+  let oFile := pkg.buildDir / "c" / "viewer_gtk_res.o"
+  let some env ← winClang64
+    | error "viewerGtkResources: no MSYS2 CLANG64 environment (set LEANPDF_CLANG64, e.g. C:/msys64/clang64)"
+  let src := (← inputTextFile rc).mix (← inputBinFile (icoDir / "leanpdf.ico"))
+  buildFileAfterDep oFile src fun _ => do
+    createParentDirs oFile
+    proc { cmd := (env / "bin" / "windres.exe").toString
+           args := #["--input", rc.toString, "--include-dir", icoDir.toString, "--define", "LEANPDF_GTK",
+                     "--output-format", "coff", "--output", oFile.toString] }
+
+/-- **The lean-gtk viewer for Windows** (task 30.17a): `viewer-gtk-win.exe`, with `worker.exe` beside it, and
+its test program `viewer-gtk-win-smoke.exe` (`GuiTests.WinSmoke`, never shipped). The flags are those that
+Lake gives a `lean_exe` on Windows. An error off Windows, and without a CLANG64 environment for lean-gtk
+too, because the window would refuse to open. -/
+target windowsGtkApp pkg : FilePath := do
+  unless Platform.isWindows do
+    error "windowsGtkApp: the Win32 shim builds on Windows only; elsewhere use `lake build viewer-gtk worker`, \
+      and SRC/NATIVE/windows/gtk/fake.sh to try the program without Win32"
+  let clang := FilePath.mk ((← IO.getEnv "LGTK_CLANG64").getD "C:/msys64/clang64") / "bin" / "clang.exe"
+  unless ← clang.pathExists do
+    error s!"windowsGtkApp: lean-gtk needs the MSYS2 CLANG64 environment, and there is no {clang}; \
+      set LGTK_CLANG64 to the same folder as LEANPDF_CLANG64, and build lean-gtk's objects again"
+  let some root ← findModule? `LeanPdfViewerGtkWin | error "module LeanPdfViewerGtkWin not found"
+  let mut smoke := #[]
+  for n in smokeModules `GuiTests.WinSmoke do
+    let some mod ← findModule? n | error s!"module {n} not found"
+    smoke := smoke.push (← mod.oNoExport.fetch)
+  let lib ← windowsGtkLib.fetch
+  let res ← viewerGtkResources.fetch
+  let args := #["-Wl,--whole-archive", "-lleanmanifest", "-Wl,--no-whole-archive"] ++ windowsGtkLinkArgs
+  let bin := pkg.buildDir / "bin"
+  -- No console window opens with the viewer. The entry point stays that of a console program, whose `main` Lean writes.
+  -- The test program keeps its console.
+  let app ← buildLeanExe (bin / "viewer-gtk-win.exe") #[← root.oNoExport.fetch, lib, res] #[] #[]
+    (args ++ #["-Wl,--subsystem,windows", "-Wl,-e,mainCRTStartup"])
+  let test ← buildLeanExe (bin / "viewer-gtk-win-smoke.exe") (smoke ++ #[lib, res]) #[] #[] args
+  return (app.add test).add (← worker.fetch)
 
 /-- The platform viewer: on macOS the native app (`macosApp`; its output is the bundle's path),
 elsewhere the Tk `viewer` executable together with the `worker` it starts (output: the viewer's

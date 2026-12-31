@@ -20,6 +20,16 @@
 #   bad-implemented-by  @[implemented_by] on the second function of a recursive pair -> fail
 #   bad-fs with its module allowlisted                                     -> pass
 #   clean with a stale allowlist entry                                     -> fail
+# and for the lean-gtk viewer (task 30.8), with a stand-in for the package (LeanGtk*, same folder):
+#   gtk-clean    a lean-gtk viewer that uses a clean toolkit module       -> pass
+#   gtk-in-tk    the same program as an ordinary executable (D30 (5))     -> fail
+#   gtk-unused   an ordinary executable that only imports such a module   -> fail
+#   gtk-driver   Run calls lean-gtk's transport: an @[extern] and a file read in it (D30 (2)) -> fail
+#   gtk-umbrella, gtk-sound  an import of LeanGtk, of LeanGtk.Audio.Mix (D30 (5), (6)) -> fail
+#   gtk-fast     a local @[csimp] in lean-gtk: to a clean function passes, to one that reads the
+#                environment fails; in our own module it fails as in any executable
+#   gtk-peer     Run's own @[extern] with the type of lean-gtk's          -> pass
+#   gtk-bad-peer a missing borrow mark; a C symbol lean-gtk does not have -> fail
 # and the C-API policy check (task 18.4) on a fixture library (FfiLib: fx_zoom pure, fx_open
 # reads a file through Run: fs, fs.query) with policies written below:
 #   ffi-clean    every export within its policy line                       -> pass
@@ -40,10 +50,13 @@ quiet=0
 if [ "${1:-}" = "-q" ]; then quiet=1; fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# The entries of LEAN_PATH: on Windows `;` is between them, and Lean does not know Git Bash's `/tmp`.
+sep=:
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) sep=';'; tmp="$(cygpath -m "$tmp")" ;; esac
 
 lp="$(lake env printenv LEAN_PATH)"
-export LEAN_PATH="$tmp:$lp"
-mkdir -p "$tmp/CapscanFixture" "$tmp/CapscanDep"
+export LEAN_PATH="$tmp$sep$lp"
+mkdir -p "$tmp/CapscanFixture/Run" "$tmp/CapscanDep" "$tmp/LeanGtk/Audio" "$tmp/LeanGtk/Driver"
 # the fixture dependency (task 22.6) first: it is not a project module and not in the toolchain
 for m in Idct Boot; do
   lean -R "$fxdir" -o "$tmp/CapscanDep/$m.olean" "$fxdir/CapscanDep/$m.lean"
@@ -51,6 +64,13 @@ done
 for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted CleanDep BadDep BadDepInit \
     BadCsimp BadLocalCsimp BadImplementedBy FfiPair BadModuleCsimp BadModuleInit; do
   lean -R "$fxdir" -o "$tmp/CapscanFixture/$m.olean" "$fxdir/CapscanFixture/$m.lean"
+done
+# the stand-in for lean-gtk; $tmp comes first, so it is used even when the real one is built
+for m in LeanGtk/View LeanGtk/Audio/Mix LeanGtk/Driver/Posix LeanGtk/Fast LeanGtk CapscanFixture/Run/Gtk \
+    CapscanFixture/Run/Peer CapscanFixture/Run/BadPeer CapscanFixture/GtkClean \
+    CapscanFixture/GtkUnused CapscanFixture/BadGtkDriver CapscanFixture/BadGtkUmbrella \
+    CapscanFixture/BadGtkSound CapscanFixture/GtkFast CapscanFixture/BadGtkFast; do
+  lean -R "$fxdir" -o "$tmp/$m.olean" "$fxdir/$m.lean"
 done
 
 common=(--project CapscanFixture --run CapscanFixture.Run --olean-dir "$tmp")
@@ -94,6 +114,36 @@ expect "allowlisted planted module passes" 0 --exe bad-fs=CapscanFixture.BadFs \
   --allow CapscanFixture.BadFs
 expect "stale allowlist entry fails"      1 --exe clean=CapscanFixture.Clean \
   --allow CapscanFixture.BadFs
+# the lean-gtk viewer
+expect "gtk-clean: a lean-gtk viewer passes" 0 --gtk-exe gtk-clean=CapscanFixture.GtkClean
+want="[MODULE] gtk-in-tk imports LeanGtk.View: a lean-gtk module in an executable that is not" \
+  expect "gtk-in-tk: lean-gtk in another executable fails" 1 --exe gtk-in-tk=CapscanFixture.GtkClean
+want="[MODULE] gtk-unused imports LeanGtk.View: a lean-gtk module in an executable that is not" \
+  expect "gtk-unused: an unused import of lean-gtk fails" 1 --exe gtk-unused=CapscanFixture.GtkUnused
+want="LeanGtk.Driver.Posix.connect → _private.LeanGtk.Driver.Posix.0.LeanGtk.Driver.Posix.openFd (@[extern])" \
+  expect "gtk-driver: an @[extern] inside lean-gtk fails" 1 --gtk-exe gtk-driver=CapscanFixture.BadGtkDriver
+want="LeanGtk.Driver.Posix.cookie → IO.FS.readBinFile" \
+  expect "gtk-driver: a file read inside lean-gtk fails" 1 --gtk-exe gtk-driver=CapscanFixture.BadGtkDriver
+want="[MODULE] gtk-umbrella imports LeanGtk: the umbrella of lean-gtk" \
+  expect "gtk-umbrella: the umbrella fails" 1 --gtk-exe gtk-umbrella=CapscanFixture.BadGtkUmbrella
+want="[MODULE] gtk-sound imports LeanGtk.Audio.Mix: a sound module of lean-gtk" \
+  expect "gtk-sound: a sound module fails" 1 --gtk-exe gtk-sound=CapscanFixture.BadGtkSound
+want="1 calls seen only in the compiled code of lean-gtk" \
+  expect "gtk-fast: a clean local @[csimp] in lean-gtk passes" 0 --gtk-exe gtk-fast=CapscanFixture.GtkFast
+want="LeanGtk.Fast.noisy → IO.getEnv" \
+  expect "gtk-fast: getEnv behind a local @[csimp] in lean-gtk fails" 1 \
+  --gtk-exe gtk-fast=CapscanFixture.BadGtkFast
+want="CapscanFixture.BadLocalCsimp.run → CapscanFixture.BadLocalCsimp.noisy (compiled code calls it" \
+  expect "gtk-fast: a local @[csimp] of our own in a lean-gtk viewer fails" 1 \
+  --gtk-exe gtk-fast=CapscanFixture.BadLocalCsimp
+want="1 @[extern]s compared with [LeanGtk.Driver.Posix], 0 faults" \
+  expect "gtk-peer: the same type passes" 0 --extern-peers CapscanFixture.Run.Peer=LeanGtk.Driver.Posix
+want="openSocket: the type for lgtk_connect is not that of LeanGtk.Driver.Posix.openFd" \
+  expect "gtk-bad-peer: a missing borrow mark fails" 1 \
+  --extern-peers CapscanFixture.Run.BadPeer=LeanGtk.Driver.Posix
+want="gone: no @[extern] for lgtk_gone" \
+  expect "gtk-bad-peer: an unknown C symbol fails" 1 \
+  --extern-peers CapscanFixture.Run.BadPeer=LeanGtk.Driver.Posix
 # C-API policies (one SYMBOL CLASS... line per export, `-` for none, `[init:fx]` for initialisers)
 printf '%s\n' 'fx_zoom -' 'fx_open fs fs.query' '[init:fx] -' > "$tmp/pol-lib"
 cp "$tmp/pol-lib" "$tmp/pol-planted"; echo 'fx_view_toolbar -' >> "$tmp/pol-planted"

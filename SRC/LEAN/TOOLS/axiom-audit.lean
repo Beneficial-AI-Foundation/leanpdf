@@ -27,7 +27,7 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
   directories `SRC/LEAN/CODE` (`LeanPdf.lean` and `LeanPdf/**`: the libraries `LeanPdf`,
   `LeanPdfApp`, `LeanPdfCore`, `LeanPdfFfi`, plus modules only the executables import),
   `SRC/LEAN/SPECS` (`LeanPdfSpec`) and `SRC/LEAN/PROOFS` (`LeanPdfProof`, incl. the former
-  `LeanPdf/Spec/` files), and the executables' root modules
+  `LeanPdf/Spec/` files, and `LeanPdfGtkProof`), and the executables' root modules
   `SRC/LEAN/APPS/LeanPdf*.lean` (`LeanPdfViewer`, `LeanPdfWorker`, `LeanPdfInspect`, …). The import
   list is discovered from the source tree, not kept by hand, so a new file is audited without
   an edit here; every module of the imported environment whose name has the prefix is
@@ -36,10 +36,15 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
   imported together and each root in an environment of its own (each module is audited once,
   in the first environment that contains it). Stale `.olean`s are not detected here:
   `check-hygiene.sh` runs `lake build +M` for every listed module first.
+* **The lean-gtk viewer** (task 30.9). Its modules, specs and proofs import `LeanGtk` and are audited like all
+  others. What a proof of ours takes from lean-gtk is a dependency's lemma: its axioms count, its own
+  declarations are not audited. Which modules may import lean-gtk is for `SRC/TOOLS/hygiene.py`.
 * **Count.** "audited theorems" are the theorems found by walking the environment's constant
   table; "environment theorems" are the distinct theorem names in the modules' own
   declaration lists (`ModuleData.constants`), enumerated independently. They must be equal,
   and every name of the second set must be in the first.
+  A theorem that a project module declares under a name that another module holds in the environment (an equation
+  lemma of a library function, realised twice) is audited as the project module has it, and named (task 30.19).
 * **Declarations.** Every constant whose declaring module (`Environment.getModuleIdxFor?`) is
   one of those modules, of every kind: theorems (`ConstantInfo.thmInfo`), definitions
   (including `Prop`-valued definitions and instances, `decide`/`native_decide` auxiliaries and
@@ -70,6 +75,8 @@ and the capability scan's business.
     --module M       import M (repeatable; replaces discovery from the source tree)
     --search DIR     prepend DIR to the `.olean` search path
     --list-modules   print the discovered modules, one per line, and exit
+    --root R         audit the program's root module R alone (the audit starts itself so for each program:
+                     `importModules` keeps its memory, about 1 GB, until the process ends)
     --verbose        print the axiom histogram per declaration kind
 
 The planted fixtures (`SRC/LEAN/TOOLS/fixtures/axiom-audit/`, run by
@@ -88,6 +95,8 @@ def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 structure Opts where
   prefixes : List String := []
   modules : List Name := []
+  /-- One program's root: only what it declares itself; the rest is audited without `--root`. -/
+  root : Option Name := none
   search : List System.FilePath := []
   listModules : Bool := false
   verbose : Bool := false
@@ -97,6 +106,7 @@ def parseArgs : List String → Opts → Except String Opts
   | [], o => .ok o
   | "--prefix" :: p :: r, o => parseArgs r { o with prefixes := o.prefixes ++ [p] }
   | "--module" :: m :: r, o => parseArgs r { o with modules := o.modules ++ [m.toName] }
+  | "--root" :: m :: r, o => parseArgs r { o with root := some m.toName }
   | "--search" :: d :: r, o => parseArgs r { o with search := o.search ++ [(d : System.FilePath)] }
   | "--list-modules" :: r, o => parseArgs r { o with listModules := true }
   | "--verbose" :: r, o => parseArgs r { o with verbose := true }
@@ -131,8 +141,8 @@ def discoverModules : IO (Array Name) := do
     if ← d.isDir then
       for f in ← d.walkDir do
         if f.extension == some "lean" then
-          let some rel := f.toString.dropPrefix? (d.toString ++ "/") | continue
-          ms := ms.push (moduleOfPath rel.toString)
+          -- By components: on Windows `walkDir` joins with `\`.
+          ms := ms.push (moduleOfPath (System.mkFilePath (f.components.drop d.components.length)))
   ms := ms ++ (← discoverRoots)
   return ms.qsort (·.toString < ·.toString)
 
@@ -217,6 +227,8 @@ structure Tally where
   /-- `kind: axioms` → count, for `--verbose`. -/
   hist : Std.HashMap String Nat := {}
   violations : Array Violation := #[]
+  /-- Theorems of a project module that another module holds in the environment, and the project module. -/
+  copies : Array (Name × Name) := #[]
 
 /-- Audit one import group: import `mods` into a fresh environment and audit every constant
 declared in a project module not audited by an earlier group. -/
@@ -245,6 +257,20 @@ def auditGroup (prefixes : List String) (mods : Array Name) (t : Tally) : IO Tal
     if axs.any (!allowedAxioms.contains ·) then
       let v : Violation := { const := n, module := m, kind := k, axioms := axs }
       t := { t with violations := t.violations.push v }
+  -- A project module's own copy of a theorem whose name another module holds in this environment: an equation
+  -- lemma of a library function that both have realised (task 30.19). The copy itself is audited.
+  for m in modNames, d in env.header.moduleData do
+    if fresh m then
+      for c in d.constants do
+        if kindOf c == "theorem" && !t.audThms.contains c.name then
+          let value := (c.value? (allowOpaque := true)).getD c.type
+          let own : StateM Cache NameSet := do
+            return insertAll (← axiomsOfExpr env c.type) (← axiomsOfExpr env value).toArray
+          let axs := (own.run' {}).run
+          t := { t with audThms := t.audThms.insert c.name, copies := t.copies.push (c.name, m) }
+          if axs.toArray.any (!allowedAxioms.contains ·) then
+            let v : Violation := { const := c.name, module := m, kind := "theorem", axioms := axs.toArray }
+            t := { t with violations := t.violations.push v }
   -- The comparison count, enumerated independently: each module's own declaration list.
   for m in modNames, d in env.header.moduleData do
     if fresh m then
@@ -254,11 +280,26 @@ def auditGroup (prefixes : List String) (mods : Array Name) (t : Tally) : IO Tal
     if fresh m then t := { t with done := t.done.insert m }
   return t
 
-/-- The import groups: every project module except the executables' `roots` in one environment,
-then each root (`SRC/LEAN/APPS/`) in its own, since every root declares `main`. -/
-def groupsOf (mods roots : Array Name) : Array (Array Name) :=
-  let roots := mods.filter roots.contains
-  #[mods.filter (!roots.contains ·)] ++ roots.map (#[·])
+/-- Audits the program with the root module `root` in a process of its own (every root declares `main`, so each
+needs its own environment). Its lines are passed on. The numbers of its theorems and declarations, or `none` when
+it did not end with 0. -/
+def auditRoot (root : Name) (o : Opts) : IO (Option (Nat × Nat)) := do
+  let flags := o.prefixes.flatMap (["--prefix", ·]) ++ o.search.flatMap (["--search", ·.toString]) ++
+    (if o.verbose then ["--verbose"] else [])
+  let out ← IO.Process.output {
+    cmd := (← IO.appPath).toString
+    args := (["--run", "SRC/LEAN/TOOLS/axiom-audit.lean", "--root", root.toString] ++ flags).toArray }
+  unless out.stderr.isEmpty do IO.eprint out.stderr
+  let mut counts := none
+  for l in out.stdout.splitOn "\n" do
+    match l.splitOn " " with
+    | ["TALLY", a, b] => counts := do return (← a.toNat?, ← b.toNat?)
+    | _ => unless l.isEmpty do IO.println l
+  if out.exitCode == 0 then
+    if counts.isNone then IO.println s!"axiom-audit: {root}: no result"
+    return counts
+  IO.println s!"axiom-audit: FAILED: program {root}, exit {out.exitCode} (137: killed, probably for lack of memory)"
+  return none
 
 /-- Entry point. -/
 def run (args : List String) : IO UInt32 := do
@@ -268,7 +309,10 @@ def run (args : List String) : IO UInt32 := do
   let prefixes := if o.prefixes.isEmpty then ["LeanPdf", "LeanPdfSpec", "LeanPdfProof", "MODELS",
       "SPECS_FOR_HUMANS", "SECONDARY_SPECS"]
     else o.prefixes
-  let mods ← if o.modules.isEmpty then discoverModules else pure o.modules.toArray
+  let mut mods := o.modules.toArray
+  let mut others : Array Name := #[]
+  if o.modules.isEmpty then
+    mods ← discoverModules
   if o.listModules then
     for m in mods do IO.println m
     return 0
@@ -278,15 +322,20 @@ def run (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot) o.search
   let t0 ← IO.monoMsNow
   let roots ← discoverRoots
-  let groups := if o.modules.isEmpty then groupsOf mods roots else #[mods]
   let mut t : Tally := {}
-  for g in groups do
-    try
-      t ← auditGroup prefixes (g.filter (!t.done.contains ·)) t
-    catch e =>
-      IO.eprintln s!"axiom-audit: import failed: {e}\n  (build the modules first: \
-        lake build $(lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean --list-modules | sed 's/^/+/'))"
-      return 2
+  -- The programs' roots are audited one by one below, or this is such a run.
+  if let some root := o.root then
+    t := { t with done := mods.foldl (fun s m => if roots.contains m || m == root then s else s.insert m) {} }
+    mods := #[root]
+  else if o.modules.isEmpty then
+    others := mods.filter roots.contains
+    mods := mods.filter (!roots.contains ·)
+  try
+    t ← auditGroup prefixes mods t
+  catch e =>
+    IO.eprintln s!"axiom-audit: import failed: {e}\n  (build the modules first: \
+      lake build $(lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean --list-modules | sed 's/^/+/'))"
+    return 2
   let ms := (← IO.monoMsNow) - t0
   let missing := mods.filter (!t.done.contains ·)
   let audThms := t.audThms.size
@@ -294,8 +343,10 @@ def run (args : List String) : IO UInt32 := do
   let unaudited := t.envThms.toArray.filter (!t.audThms.contains ·)
   let total := t.kinds.fold (fun acc _ c => acc + c) 0
   let byKind := t.kinds.toArray.qsort (·.1 < ·.1)
-  IO.println s!"axiom-audit: {t.done.size} modules with prefix {prefixes} \
-    ({mods.size} source modules, {groups.size} import groups)"
+  let what := match o.root with
+    | some root => s!"program {root}"
+    | none => s!"{t.done.size} modules with prefix {prefixes} ({mods.size} source modules)"
+  IO.println s!"axiom-audit: {what}"
   IO.println s!"axiom-audit: audited theorems {audThms}, environment theorems {envThms} \
     in those modules{if audThms == envThms && unaudited.isEmpty then " (equal)" else " — MISMATCH"} \
     ({(t.audThms.toArray.filter (!·.isInternalDetail)).size} of them user-named, the rest \
@@ -304,19 +355,32 @@ def run (args : List String) : IO UInt32 := do
     ({", ".intercalate (byKind.toList.map fun (k, c) => s!"{c} {k}")})"
   if o.verbose then
     for (k, c) in t.hist.toArray.qsort (·.1 < ·.1) do IO.println s!"  {c}\t{k}"
+  for (n, m) in t.copies do IO.println s!"  own copy audited: theorem {n} of {m} (another module holds the name)"
   for n in unaudited do IO.println s!"  NOT AUDITED: theorem {n} (declared by a project module, \
     owned by another)"
   for m in missing do IO.println s!"  NOT AUDITED: source module {m} is not a project module"
   for v in t.violations.qsort (fun a b => a.const.toString < b.const.toString) do
     let c := (privateToUserName? v.const).getD v.const
     IO.println s!"  VIOLATION {v.kind} {c} ({v.module}) depends on {v.axioms.toList}"
-  if audThms != envThms || !unaudited.isEmpty || audThms == 0 || !missing.isEmpty then
+  if audThms != envThms || !unaudited.isEmpty || (audThms == 0 && o.root.isNone) || !missing.isEmpty then
     IO.println s!"axiom-audit: FAILED: coverage ({audThms} theorems audited, {envThms} in \
       the environment, {missing.size} source modules not audited; {ms} ms)"
     return 1
   if t.violations.isEmpty then
-    IO.println s!"axiom-audit: OK ({audThms} theorems, {total} declarations, \
-      only {allowedAxioms}; {ms} ms)"
+    if o.root.isSome then
+      IO.println s!"TALLY {audThms} {total}"
+      return 0
+    let mut sum := (audThms, total)
+    let mut failed := 0
+    for root in others do
+      match ← auditRoot root o with
+      | some (a, b) => sum := (sum.1 + a, sum.2 + b)
+      | none => failed := failed + 1
+    unless failed == 0 do
+      IO.println s!"axiom-audit: FAILED: {failed} of {others.size} programs"
+      return 1
+    IO.println s!"axiom-audit: OK ({sum.1} theorems, {sum.2} declarations, \
+      only {allowedAxioms}; {others.size} programs each in a process of its own; {(← IO.monoMsNow) - t0} ms)"
     return 0
   IO.println s!"axiom-audit: FAILED: {t.violations.size} declarations depend on an axiom \
     outside {allowedAxioms} ({ms} ms)"

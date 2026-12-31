@@ -4,8 +4,8 @@ Thanks for your interest in contributing. LeanPDF is a formally verified, read-o
 PDF viewer and inspector written in Lean 4: parsing, cross-reference resolution,
 decompression, the content-stream interpreter, fonts, text extraction and
 rasterization form a pure, total, resource-bounded core with machine-checked
-properties, driven by a thin unverified shell (the inspector CLI, the Tcl/Tk viewer
-and the native macOS app). This guide covers how to build it, the standards we hold
+properties, driven by a thin unverified shell (the inspector CLI, the Tcl/Tk viewer,
+the native macOS app and a preview of a viewer on lean-gtk). This guide covers how to build it, the standards we hold
 code to, and how to send a change. It follows the shared contribution standard used
 across the [Beneficial AI Foundation](https://github.com/Beneficial-AI-Foundation)
 Lean projects.
@@ -20,8 +20,8 @@ uses, so you don't install Lean by hand:
 curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
 ```
 
-Lake fetches two pure Lean decoders, `jpeg2000` and `jbig2`, at the revisions in
-[`lake-manifest.json`](../lake-manifest.json). A clean checkout needs read access to
+Lake fetches two pure Lean decoders, `jpeg2000` and `jbig2`, and the GUI toolkit
+`lean-gtk` at the revisions in [`lake-manifest.json`](../lake-manifest.json). A clean checkout needs read access to
 `Beneficial-AI-Foundation/jpeg2000-lean` and `Beneficial-AI-Foundation/lean-jbig2`.
 The project uses neither Mathlib nor Batteries. The corpus and differential scripts
 use the Python 3 standard library. Regenerating the JBIG2 inventory requires qpdf
@@ -33,7 +33,9 @@ For the optional Tk viewer, install Tcl/Tk 9.0 before the first build following 
 [README requirements](../README.md#requirements). Use `SRC/TOOLS/build-tcltk.sh` on Linux
 or `brew install pkg-config tcl-tk` on macOS. If you install Tk later, refresh Lake's
 configuration with `lake -R build viewer worker`. The native macOS app needs macOS 15
-or later and the Xcode command line tools. Neither viewer is a default target.
+or later and the Xcode command line tools. The preview viewer on lean-gtk needs no Tcl/Tk;
+[viewer-gtk.md](../SRC/DOC/viewer-gtk.md#building-and-running) says what it needs per system.
+No viewer is a default target.
 
 ## Building
 
@@ -43,6 +45,7 @@ lake exe inspect FILE.pdf           # the inspector CLI (lake exe inspect --help
 lake exe extract FILE.pdf [PAGE]    # example client of the library API
 
 lake build viewer worker            # Tk viewer (Linux or macOS; needs Tk)
+lake build viewer-gtk worker        # the preview viewer on lean-gtk (Linux with X11; no Tk)
 lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/LeanPdf.app
 ```
 
@@ -56,10 +59,18 @@ SRC/TOOLS/check-hygiene.sh                   # proof hygiene and the axiom audit
 SRC/TOOLS/fuzz.sh                            # fuzz smoke test
 ```
 
+After a change to the lean-gtk viewer (`SRC/LEAN/CODE/LeanPdf/Shell/Gui/`) or to what it shares
+with the Tk viewer (`Shell/App/`, `Shell/Worker/`), run its tests too:
+
+```sh
+lake build GuiTests viewer-gtk-test worker   # GuiTests: checks that the build itself runs
+.lake/build/bin/viewer-gtk-test              # scripted sessions, without a display
+```
+
 Continuous integration runs the build, the test suites, the hygiene guard, a fuzz
-smoke test, the native macOS job, an independent kernel re-check (lean4lean) and
+smoke test, the native macOS job, the lean-gtk viewer on Linux, macOS and Windows, an independent kernel re-check (lean4lean) and
 differential comparisons against qpdf/MuPDF/poppler on every push and pull request
-(see `.github/workflows/ci.yml`). Please make sure the build, the tests and
+(see `.github/workflows/ci.yml` and `windows.yml`). Please make sure the build, the tests and
 `SRC/TOOLS/check-hygiene.sh` pass locally before opening a PR.
 
 ## Proof discipline

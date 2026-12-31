@@ -635,11 +635,23 @@ check unsaved-mark [string match "\\* *" $title] "title \"$title\""
 set target [file rootname $file]-annotated.pdf
 v [list set ::leanpdf::autoPath $target]
 v {set ::leanpdf::lastAsk {}; set ::leanpdf::autoAnswer saveas}
+# The message is caught when the viewer writes it: on a slow machine the page's new render ends after
+# the save and puts "rendered in ..." in its place before the driver can read the line.
+v {
+  set ::m85::said {}
+  proc ::m85::statusTrace {cmd code res op} {
+    set i [lsearch -exact $cmd -text]
+    if {$i >= 0 && [string match "saved *" [lindex $cmd $i+1]]} { set ::m85::said [lindex $cmd $i+1] }
+  }
+  trace add execution .status leave ::m85::statusTrace
+}
 set t [now]
 v {focus -force .c; update; event generate .c <Control-Key-s>}
 waitOpen
-set sst [status]
+set sst [v {set ::m85::said}]
 set saved [string match "saved *" $sst]
+if {!$saved} { set sst [status] }
+v {trace remove execution .status leave ::m85::statusTrace}
 rec save_ms [ms [expr {[now] - $t}]]
 check save $saved "$sst; asked \"[v {set ::leanpdf::lastAsk}]\""
 v {set ::leanpdf::autoPath {}}

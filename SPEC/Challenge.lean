@@ -1,10 +1,16 @@
+import Challenge.Privacy_and_Security.ChooserGrants
+import Challenge.Privacy_and_Security.FileRequests
+import Challenge.Privacy_and_Security.FilesPanel
+import Challenge.Privacy_and_Security.LocalDisplay
 import Challenge.Privacy_and_Security.MaliciousOrDamagedFiles
 import Challenge.Privacy_and_Security.NoNetworkCameraOrMicrophone
 import Challenge.Privacy_and_Security.OneEntryPerObject
 import Challenge.Privacy_and_Security.OpeningLinks
+import Challenge.Privacy_and_Security.PrivilegedActions
 import Challenge.Privacy_and_Security.RenderingWorker
 import Challenge.Privacy_and_Security.RepairSwitchedOff
 import Challenge.Privacy_and_Security.ShownLinkAddresses
+import Challenge.Privacy_and_Security.ViewerEffects
 import Challenge.Privacy_and_Security.WhichFilesTheAppTouches
 import Challenge.Privacy_and_Security.WindowToolkitCommands
 import Challenge.Stability.SizeAndWorkLimits

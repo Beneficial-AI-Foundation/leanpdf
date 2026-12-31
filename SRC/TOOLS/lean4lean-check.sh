@@ -31,9 +31,9 @@
 #
 # Steps: fetch + verify + unpack -> `lake -d … build l4lexact` (our exact-name driver over
 # lean4lean's Replay, not its metatheory) -> `lake env <driver> FUEL M` for every built module M equal
-# to or under each MODULE (default: LeanPdf LeanPdfSpec LeanPdfProof, i.e. the three libraries'
-# umbrellas and every module under them — task 19.2a moved the proofs to LeanPdfProof.*; the oleans
-# must be built), one process per module. FUEL defaults to raised lean4lean fuel limits
+# to or under each MODULE (default: LeanPdf LeanPdfSpec LeanPdfProof LeanPdfGtkProof, i.e. the three libraries'
+# umbrellas and every module under them — task 19.2a moved the proofs to LeanPdfProof.*, and
+# LeanPdfGtkProof.*, in the same library, has those about the viewer on lean-gtk; the oleans must be built), one process per module. FUEL defaults to raised lean4lean fuel limits
 # (see below); override with the environment variable L4L_FUEL.
 #
 # --work DIR    working directory for downloads and the lean4lean build (kept afterwards;
@@ -67,7 +67,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ ${#modules[@]} -gt 0 ] || modules=(LeanPdf LeanPdfSpec LeanPdfProof)
+[ ${#modules[@]} -gt 0 ] || modules=(LeanPdf LeanPdfSpec LeanPdfProof LeanPdfGtkProof)
 
 skip() {  # skip MESSAGE: a condition under which the check cannot run on this machine
   echo "lean4lean-check: SKIPPED: $1" >&2
@@ -106,7 +106,7 @@ mkdir -p "$dl" "$src"
 fetch() {  # fetch OWNER/REPO REV SHA256 NAME
   local url="https://codeload.github.com/$1/tar.gz/$2" out="$dl/$4.tar.gz" got
   echo "lean4lean-check: fetching $1 @ ${2:0:12}"
-  curl -sSfL --max-time 300 --max-filesize 104857600 -o "$out" "$url"
+  curl -sSfL --retry 5 --retry-all-errors --max-time 300 --max-filesize 104857600 -o "$out" "$url"
   got="$(sha256 "$out")"
   if [ "$got" != "$3" ]; then
     echo "lean4lean-check: SHA-256 mismatch for $1 @ $2: expected $3, got $got" >&2
@@ -224,6 +224,7 @@ checker="$src/lean4lean/.lake/build/bin/l4lexact"
 # its submodules in their own runs.
 mods=()
 for m in "${modules[@]}"; do
+  had=${#mods[@]}
   rel="$(printf '%s' "$m" | tr . /)"
   if [ -f ".lake/build/lib/lean/$rel.olean" ]; then
     mods+=("$m")
@@ -235,11 +236,12 @@ for m in "${modules[@]}"; do
       mods+=("$(printf '%s' "$f" | tr / .)")
     done < <(find ".lake/build/lib/lean/$rel" -name '*.olean' | LC_ALL=C sort)
   fi
+  # Each one: a library that is no longer built must not drop out unseen.
+  if [ ${#mods[@]} -eq "$had" ]; then
+    echo "lean4lean-check: no built .olean for $m (run lake build first)" >&2
+    exit 1
+  fi
 done
-if [ ${#mods[@]} -eq 0 ]; then
-  echo "lean4lean-check: no built .olean for ${modules[*]} (run lake build first)" >&2
-  exit 1
-fi
 
 # Stack. lean4lean's recursion is bounded by fuel (below), not by the native stack, and the
 # raised recDepth lets it recurse far deeper than 8 MiB of stack holds. The driver runs on

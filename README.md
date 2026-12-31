@@ -34,9 +34,9 @@ to the code the core reaches in both pinned pure Lean decoders, `jpeg2000` and `
 
 ## What is verified, at a glance
 
-The **43 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (18), Stability (5) and
-Correctness (20). Each row names the Lean statement and explains where the guarantee
-applies. The diagram groups related results by the component they describe.
+The **50 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (25), Stability (5) and
+Correctness (20). Six of them are only about the [additional viewer on lean-gtk](#preview-a-second-viewer-on-lean-gtk), which is a
+preview and in no release yet. Each row names the Lean statement and explains where the guarantee applies. The diagram groups related results by the component they describe.
 
 ```mermaid
 flowchart TB
@@ -145,7 +145,8 @@ In short:
   `/Resources`) fails the whole file, by design.
 * **Capabilities (proven):** the viewer, worker and inspector are written over an effect
   type checked by a reference monitor, so files are read and written only under a grant
-  (open/save dialog, a file dropped on the window, a confirmation, command line, or the inspector's
+  (open/save dialog, a file dropped on the window, a file that macOS hands to the lean-gtk preview because
+  the user opened it with the app, a confirmation, command line, or the inspector's
   output variables), there is no delete operation, and the Files touched panel lists every file
   operation issued. The Tk viewer hands a web address to the browser only after the dialog that
   shows exactly that address was answered *Open in Browser* (`http` and `https` only); the macOS app
@@ -309,13 +310,29 @@ The viewer warns about this at startup. The rest of the confinement holds (measu
 ARM64). How the worker is confined on Windows, and what that does not cover:
 [SRC/DOC/safety.md](SRC/DOC/safety.md#windows-confinement).
 
+### Preview: a second viewer on lean-gtk
+
+This repository also has a **preview** of a second viewer, for Linux, macOS and Windows. Its window is drawn by
+[lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk), a toolkit written in Lean, instead of Tcl/Tk or AppKit. The core and
+the confined worker are the same. It installs beside LeanPDF and replaces nothing: use the viewers above for work. No release has it yet. To
+try it, build it (Linux with X11 or XWayland; no Tcl/Tk needed):
+
+```sh
+lake build viewer-gtk worker
+.lake/build/bin/viewer-gtk FILE.pdf
+```
+
+[SRC/DOC/viewer-gtk.md](SRC/DOC/viewer-gtk.md) has the steps for macOS and Windows, what is proved about it, and what it lacks.
+
 ## Requirements
 
 * [elan](https://github.com/leanprover/elan) installs the toolchain pinned in `lean-toolchain`
-  (`leanprover/lean4:v4.36.0`). Lake fetches two pure Lean decoders at the revisions
-  in [`lake-manifest.json`](lake-manifest.json). A clean checkout needs read access to
+  (`leanprover/lean4:v4.36.0`). Lake fetches two pure Lean decoders and the
+  GUI toolkit lean-gtk at the revisions in [`lake-manifest.json`](lake-manifest.json). A clean checkout needs read access to
   [jpeg2000-lean](https://github.com/Beneficial-AI-Foundation/jpeg2000-lean) and
-  [lean-jbig2](https://github.com/Beneficial-AI-Foundation/lean-jbig2).
+  [lean-jbig2](https://github.com/Beneficial-AI-Foundation/lean-jbig2);
+  [lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk) is public. `lake build` compiles those Lean
+  modules of lean-gtk that the specs and proofs about the additional viewer need, and none of its C.
 * Every Linux or macOS build needs a C compiler (`cc`) for the document worker.
   Install `build-essential` on Debian or Ubuntu, `gcc` and `make` on Arch Linux, or
   the Xcode command line tools on macOS (`xcode-select --install`). The native macOS
@@ -414,14 +431,15 @@ limits.
 |---|---|
 | `SRC/LEAN/CODE/LeanPdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
 | `SRC/LEAN/SPECS/` | What is promised (library `LeanPdfSpec`, imports only the code): the primary specs in `SPECS_FOR_HUMANS/<Category>/<Topic>.lean`, secondary specs in `SECONDARY_SPECS/`, and in `MODELS/` the reference definitions the statements need |
-| `SRC/LEAN/PROOFS/LeanPdfProof/` | The proofs (library `LeanPdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
+| `SRC/LEAN/PROOFS/LeanPdfProof/` | The proofs (library `LeanPdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them. `SRC/LEAN/PROOFS/LeanPdfGtkProof/`, in the same library, has the proofs about the viewer on lean-gtk |
 | `SRC/LEAN/CODE/LeanPdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
 | `SRC/LEAN/CODE/LeanPdf/Api.lean` | The library API (`leanpdf-core`) |
 | `SRC/LEAN/CODE/LeanPdf/Quarantine/` | JPEG and CCITT fax decoders and adapters for the pinned `jpeg2000` and `jbig2` packages |
-| `SRC/LEAN/CODE/LeanPdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
+| `SRC/LEAN/CODE/LeanPdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the preview viewer on lean-gtk (`Gui/`), the sandboxed document worker, the C API exports |
 | `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `LeanPdf` library so that VeriLib's probe-lean accepts the layout |
-| `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests |
-| `SRC/NATIVE/c/` | Small C shims (Tk, worker sandbox) |
+| `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests; `gtk/` builds the preview for macOS |
+| `SRC/NATIVE/windows/` | Scripts and stand-ins to try the preview on Windows |
+| `SRC/NATIVE/c/` | Small C shims (Tk, worker sandbox, files of the preview viewer) |
 | `SRC/LEAN/TEST/Tests/` | Unit and property suites, the fuzz driver |
 | `SRC/LEAN/TOOLS/` | The Lean guards (axiom audit, environment and capability scans), benchmarks, their fixtures |
 | `SRC/LEAN/EXAMPLES/` | Example client of the library API |
@@ -434,7 +452,7 @@ limits.
 
 * [SRC/DOC/Plan.md](SRC/DOC/Plan.md) — vision, architecture, properties, roadmap
 * [SRC/DOC/safety.md](SRC/DOC/safety.md) — threat model and what the proofs do and do not cover
-* [SRC/DOC/viewer.md](SRC/DOC/viewer.md), [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), [SRC/DOC/macos-design.md](SRC/DOC/macos-design.md) — the viewers
+* [SRC/DOC/viewer.md](SRC/DOC/viewer.md), [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), [SRC/DOC/macos-design.md](SRC/DOC/macos-design.md) — the viewers; [SRC/DOC/viewer-gtk.md](SRC/DOC/viewer-gtk.md) — the preview on lean-gtk
 * [SRC/DOC/comparison.md](SRC/DOC/comparison.md), [SRC/DOC/safedocs-comparison.md](SRC/DOC/safedocs-comparison.md) — comparison with other projects
 * [SRC/DOC/release.md](SRC/DOC/release.md) — Linux releases built, certified and signed by VeriLib
 * [SRC/DOC/proof-patterns.md](SRC/DOC/proof-patterns.md) — reusable proof techniques
@@ -444,4 +462,5 @@ limits.
 
 MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Beneficial AI Foundation.
 [Release archives](SRC/DOC/release.md) also include the JBIG2 decoder’s MIT licence
-as `LICENSE-jbig2.txt`.
+as `LICENSE-jbig2.txt`, and in the folder `licences/` the licences of what is linked into the
+programs, among it GMP under the GNU LGPL version 3 (`licences/SOURCES.txt` lists them).

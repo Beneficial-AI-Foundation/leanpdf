@@ -59,7 +59,7 @@ def flateDecodeW_steps_le : Prop :=
       3360 * input.size + 3 * limits.maxDecodedStreamBytes + 12163
 
 /--PRIMARY SPEC
-A JPEG image that decodes successfully never has more pixels (width times height) than the image-size limit. Memory used while decoding is not part of this statement.
+The picture that comes out of a successful JPEG decode never has more pixels (width times height) than the image-size limit. For an image drawn much smaller than its size the viewers may ask for a reduced picture, and then this is about the reduced picture, not about the size of the image in the file. Memory used while decoding is not part of this statement.
 (primary-spec)
 -/
 def decode_pixels : Prop :=

@@ -59,6 +59,79 @@ def getI64 (b : ByteArray) (i : Nat) : Int :=
     (fun acc k => acc + (b[8 * i + k]?.getD 0).toNat * 256 ^ k) 0
   if u ≥ 2 ^ 63 then (u : Int) - 2 ^ 64 else u
 
+/-- Eight bytes, the low one first. -/
+def word64 (a b c d e f g h : UInt8) : UInt64 :=
+  a.toUInt64 ||| (b.toUInt64 <<< 8) ||| (c.toUInt64 <<< 16) ||| (d.toUInt64 <<< 24) ||| (e.toUInt64 <<< 32) |||
+    (f.toUInt64 <<< 40) ||| (g.toUInt64 <<< 48) ||| (h.toUInt64 <<< 56)
+
+private theorem glue (x : UInt64) (b : UInt8) (n : Nat) (hn : n ≤ 56) (h : x.toNat < 2 ^ n) :
+    (x ||| (b.toUInt64 <<< (UInt64.ofNat n))).toNat = x.toNat + b.toNat * 2 ^ n ∧ x.toNat + b.toNat * 2 ^ n < 2 ^ (n + 8) := by
+  have hb := b.toNat_lt
+  have p : 2 ^ (n + 8) = 2 ^ n * 256 := by rw [Nat.pow_add]
+  have q : 2 ^ (n + 8) ≤ 2 ^ 64 := Nat.pow_le_pow_right (by omega) (by omega)
+  have m : b.toNat * 2 ^ n ≤ 255 * 2 ^ n := Nat.mul_le_mul_right _ (by omega)
+  have s : (b.toUInt64 <<< (UInt64.ofNat n)).toNat = b.toNat * 2 ^ n := by
+    rw [UInt64.toNat_shiftLeft, UInt8.toNat_toUInt64, UInt64.toNat_ofNat_of_lt' (by simp [UInt64.size]; omega), Nat.mod_eq_of_lt (by omega : n < 64),
+      Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
+  refine ⟨?_, by omega⟩
+  rw [UInt64.toNat_or, s, Nat.or_comm, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt h]
+  omega
+
+private theorem toInt_eq (u : UInt64) :
+    u.toInt64.toInt = if u.toNat ≥ 2 ^ 63 then (u.toNat : Int) - (2 : Int) ^ 64 else (u.toNat : Int) := by
+  have h := u.toNat_lt
+  rw [Int64.toInt, UInt64.toBitVec_toInt64, BitVec.toInt_eq_toNat_cond, UInt64.toNat_toBitVec]
+  split <;> split <;> omega
+
+private theorem word64_toNat (a b c d e f g h : UInt8) : (word64 a b c d e f g h).toNat =
+    a.toNat + b.toNat * 2 ^ 8 + c.toNat * 2 ^ 16 + d.toNat * 2 ^ 24 + e.toNat * 2 ^ 32 + f.toNat * 2 ^ 40 +
+      g.toNat * 2 ^ 48 + h.toNat * 2 ^ 56 := by
+  have x0 : a.toUInt64.toNat < 2 ^ 8 := by rw [UInt8.toNat_toUInt64]; exact a.toNat_lt
+  have ⟨e1, x1⟩ := glue _ b 8 (by decide) x0
+  have ⟨e2, x2⟩ := glue _ c 16 (by decide) (e1 ▸ x1)
+  have ⟨e3, x3⟩ := glue _ d 24 (by decide) (e2 ▸ x2)
+  have ⟨e4, x4⟩ := glue _ e 32 (by decide) (e3 ▸ x3)
+  have ⟨e5, x5⟩ := glue _ f 40 (by decide) (e4 ▸ x4)
+  have ⟨e6, x6⟩ := glue _ g 48 (by decide) (e5 ▸ x5)
+  have ⟨e7, _⟩ := glue _ h 56 (by decide) (e6 ▸ x6)
+  rw [e6, e5, e4, e3, e2, e1, UInt8.toNat_toUInt64] at e7
+  exact e7
+
+/-- `getI64` in 64-bit arithmetic, without big numbers. The macOS app reads the places of all pages with every step of a
+scroll, so in a long document this decides whether it is smooth. -/
+def getI64Fast (b : ByteArray) (i : Nat) : Int :=
+  let byte (k : Nat) : UInt8 := b[8 * i + k]?.getD 0
+  (word64 (byte 0) (byte 1) (byte 2) (byte 3) (byte 4) (byte 5) (byte 6) (byte 7)).toInt64.toInt
+
+private theorem sum_eq (w : Nat → Nat) : (List.range 8).foldl (fun acc k => acc + w k * 256 ^ k) 0 =
+    w 0 + w 1 * 2 ^ 8 + w 2 * 2 ^ 16 + w 3 * 2 ^ 24 + w 4 * 2 ^ 32 + w 5 * 2 ^ 40 + w 6 * 2 ^ 48 + w 7 * 2 ^ 56 := by
+  have p0 : 256 ^ 0 = 1 := by decide
+  have p1 : 256 ^ 1 = 2 ^ 8 := by decide
+  have p2 : 256 ^ 2 = 2 ^ 16 := by decide
+  have p3 : 256 ^ 3 = 2 ^ 24 := by decide
+  have p4 : 256 ^ 4 = 2 ^ 32 := by decide
+  have p5 : 256 ^ 5 = 2 ^ 40 := by decide
+  have p6 : 256 ^ 6 = 2 ^ 48 := by decide
+  have p7 : 256 ^ 7 = 2 ^ 56 := by decide
+  have r : List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] := by decide
+  rw [r]
+  repeat rw [List.foldl_cons]
+  rw [List.foldl_nil, p0, p1, p2, p3, p4, p5, p6, p7, Nat.mul_one, Nat.zero_add]
+
+/-- The sign of a 64-bit number. -/
+private def signed (u : Nat) : Int := if u ≥ 2 ^ 63 then (u : Int) - 2 ^ 64 else u
+
+private theorem signed_word (w : Nat → UInt8) :
+    signed ((List.range 8).foldl (fun acc k => acc + (w k).toNat * 256 ^ k) 0) =
+      (word64 (w 0) (w 1) (w 2) (w 3) (w 4) (w 5) (w 6) (w 7)).toInt64.toInt := by
+  have h := (sum_eq fun k => (w k).toNat).trans (word64_toNat (w 0) (w 1) (w 2) (w 3) (w 4) (w 5) (w 6) (w 7)).symm
+  rw [toInt_eq]
+  exact congrArg signed h
+
+/-- **The fast reader reads the same number**, so all compiled callers of `getI64` run it. -/
+@[csimp] theorem getI64_eq_getI64Fast : @getI64 = @getI64Fast :=
+  funext fun b => funext fun i => signed_word fun k => b[8 * i + k]?.getD 0
+
 /-- Integer `i` as a natural number (negative values become `0`). -/
 def getNat (b : ByteArray) (i : Nat) : Nat := (getI64 b i).toNat
 

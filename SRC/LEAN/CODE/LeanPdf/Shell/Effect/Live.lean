@@ -27,7 +27,9 @@ What still depends on the past, and why that is fine: `Live.log` lists the whole
 files-touched panel, which shows all of it; a write that no grant of its own covers looks through the
 command-line output folders (`outputs`; the inspector mints one a run); the output paths read from
 the environment and the unused confirmations of web addresses are kept as in the model (at most a
-few: the viewer opens an address right after its confirmation).
+few: the viewer opens an address right after its confirmation), and so are the home folders read from
+the environment, the display connections (one a run) and the open file chooser of the lean-gtk viewer. The chooser keeps
+what its own listings showed, until it closes.
 -/
 
 namespace LeanPdf.Shell.Effect
@@ -40,6 +42,7 @@ def Source.tag : Source → Nat
   | .cli => 3
   | .cliOutput => 4
   | .drop => 5
+  | .handed => 6
 
 /-- Different sources have different numbers. -/
 theorem Source.tag_inj {a b : Source} (h : a.tag = b.tag) : a = b := by
@@ -113,6 +116,12 @@ structure Live where
   refusals : Nat := 0
   /-- `Monitor.uris`. -/
   uris : List String := []
+  /-- `Monitor.homes`. -/
+  homes : List String := []
+  /-- `Monitor.displays`. -/
+  displays : List DisplayId := []
+  /-- `Monitor.chooser`. -/
+  chooser : Option Chooser := none
 
 /-- The initial state. -/
 def Live.init (cfg : MonitorConfig) : Live := { cfg }
@@ -124,7 +133,7 @@ def Live.log (l : Live) : List FileEntry := l.logRev.reverse
 def Live.mon (l : Live) : Monitor :=
   { cfg := l.cfg, grants := l.grantsRev.reverse, metaPaths := l.metaRev.reverse
     envOutputs := l.envOutputs, startup := l.startup, log := l.log, refusals := l.refusals
-    uris := l.uris }
+    uris := l.uris, homes := l.homes, displays := l.displays, chooser := l.chooser }
 
 /-- **The state after an event**, in time that does not depend on how many came before (`log n` for
 the look-up trees). -/
@@ -142,27 +151,40 @@ def Live.after (l : Live) (e : Event) : Live :=
     startup := l.startup && !e.endsStartup
     logRev := e.files.reverse ++ l.logRev
     refusals := l.refusals + e.refusals
-    uris := e.urisAfter l.uris }
+    uris := e.urisAfter l.uris
+    homes := l.homes ++ e.homes
+    displays := l.displays ++ e.displays
+    chooser := e.chooserAfter l.chooser }
 
 /-- The model state without the lists that grow with the session: all that the rules other than
 those of grants and paths look at. -/
 def Live.rest (l : Live) : Monitor :=
-  { cfg := l.cfg, envOutputs := l.envOutputs, startup := l.startup, uris := l.uris }
+  { cfg := l.cfg, envOutputs := l.envOutputs, startup := l.startup, uris := l.uris
+    homes := l.homes, displays := l.displays, chooser := l.chooser }
 
 /-- `Monitor.canWrite` by look-up. -/
 def Live.canWrite (l : Live) (g : Grant) : Bool :=
   (l.grantSet.contains g && g.writable) || l.outputs.any fun d => isChildPath d.path g.path
 
-/-- **The verdict of the monitor** (`Policy.check`) by look-up. The rules that name no grant and no
-path are those of `Policy.check` itself. -/
-def Live.check (l : Live) {α : Type} (o : Op α) : Decision :=
+/-- `Policy.rule` by look-up. The rules that name no grant and no path are those of `Policy.rule`
+itself. -/
+def Live.rule (l : Live) {α : Type} (o : Op α) : Decision :=
   match o with
   | .readFile g .. => .need (l.grantSet.contains g) s!"read of {g.path}: no grant"
   | .writeFile g _ | .writeFileAtomic g .. | .createDirAll g =>
     .need (l.canWrite g) s!"write of {g.path}: no writable grant"
   | .query _ p => .need (l.metaSet.contains p) s!"query of {p}: not a granted path"
   | .askChoice _ (some t) => .need (l.grantSet.contains t) s!"confirm of {t.path}: no grant"
-  | o => Policy.check l.rest o
+  | .chooserBegin _ start =>
+    .need (l.metaSet.contains start || l.homes.contains start)
+      s!"chooser at {start}: not a known folder"
+  | .windowAnswer (.overwrite g) =>
+    .need (l.grantSet.contains g) s!"answer {(WindowAnswer.overwrite g).label}: not offered"
+  | o => Policy.rule l.rest o
+
+/-- **The verdict of the monitor** (`Policy.check`) by look-up. -/
+def Live.check (l : Live) {α : Type} (o : Op α) : Decision :=
+  if o.fits l.cfg.toolkit then l.rule o else .refuse Policy.wrongToolkit
 
 /-- The interpreter's monitor starts as the model's. -/
 theorem Live.mon_init (cfg : MonitorConfig) : (Live.init cfg).mon = Monitor.init cfg := rfl
@@ -185,14 +207,24 @@ theorem Live.canWrite_eq (l : Live) (g : Grant) : l.canWrite g = l.mon.canWrite 
   rw [Live.canWrite, Monitor.canWrite, l.grant_mem, l.outputs_ok, List.any_filter]
   simp [Live.mon]
 
+/-- The rules by look-up are the model's. -/
+theorem Live.rule_eq (l : Live) {α : Type} (o : Op α) : l.rule o = Policy.rule l.mon o := by
+  cases o
+  case askChoice spec t => cases t <;> simp [Live.rule, Policy.rule, l.grant_mem]
+  case chooserBegin sv start =>
+    simp only [Live.rule, Policy.rule, Monitor.mayStartChooser, l.meta_mem]; rfl
+  case windowAnswer a =>
+    cases a
+    case overwrite g => simp only [Live.rule, Policy.rule, Monitor.mayAnswer, l.grant_mem]
+    all_goals rfl
+  all_goals first
+    | rfl
+    | simp only [Live.rule, Policy.rule, Monitor.canRead, l.grant_mem, l.canWrite_eq, l.meta_mem]
+
 /-- **The interpreter's monitor allows and refuses exactly what `Policy.check` does**, with the same
 words. -/
 theorem Live.check_eq (l : Live) {α : Type} (o : Op α) : l.check o = Policy.check l.mon o := by
-  cases o
-  case askChoice spec t => cases t <;> simp [Live.check, Policy.check, l.grant_mem]
-  all_goals first
-    | rfl
-    | simp only [Live.check, Policy.check, Monitor.canRead, l.grant_mem, l.canWrite_eq, l.meta_mem]
+  rw [Live.check, Policy.check, l.rule_eq]; rfl
 
 /-- **Over a whole trace**: the interpreter's monitor after the events `tr` is the model's, so what
 the theorems of `Effect` say of the monitor of a reachable configuration (`reach_inv`) holds of it,

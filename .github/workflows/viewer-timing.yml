@@ -1,0 +1,537 @@
+name: Viewer timings
+
+# Tasks 30.5a, 30.21 and 30.c11 (again after the repairs 30.55 to 30.57): the existing viewers of macOS and Windows and the lean-gtk viewer beside them, timed
+# (SRC/DOC/viewer-baseline.md). It is started by hand (workflow_dispatch). GitHub offers that only once this file is on the default
+# branch, so a push that changes this file or one of its scripts starts it too. The numbers are kept as artifacts and shown in
+# the job summary and the log; a slow one fails nothing but the thresholds macos-corpus.sh always had. Both viewers of a system are
+# measured in one job, in turn: hosted machines differ too much to compare across jobs. Everything is built before the
+# first measurement.
+#
+# The build steps are those of the `macos` job of ci.yml and the `windows-viewer` job of windows.yml
+# (their comments give the reasons), with the same caches; only the download of elan is retried.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/viewer-timing.yml
+      - SRC/TOOLS/viewer-timing.py
+      - SRC/TOOLS/macos-corpus.sh
+      - SRC/TOOLS/gui-times.py
+      - SRC/TOOLS/timing-table.py
+
+# Cancel superseded runs for the same ref.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # A key of its own: this job builds less than `macos`, whose cache it only reads.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-macos-timing-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-macos-timing-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+            lake-macos-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+            lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      - name: Toolchain versions (Swift, SDK, OS)
+        run: |
+          sw_vers
+          xcode-select -p
+          swiftc --version
+          xcrun --show-sdk-version
+          clang --version | head -n1
+
+      - name: Build library and inspector
+        run: lake build
+
+      - name: Build the C API library and the worker
+        run: lake build macosFfi worker
+
+      # SRC/NATIVE/macos/build.sh is the source of truth for the clang/swiftc flags (`lake build macosApp`
+      # runs the same script after building macosFfi and worker). It also checks that the shipped
+      # binary carries no self-test / session mode (task 18.7).
+      - name: Build the app and its test build (SRC/NATIVE/macos/build.sh)
+        run: SRC/NATIVE/macos/build.sh
+
+      # LeanPdfGtk.app and LeanPdfGtkSmoke, the same program with a meter around its window (GuiTests/WindowTimes.lean). When
+      # this fails, the existing app is measured all the same.
+      - name: Build the lean-gtk viewer and its test program
+        id: gtk
+        continue-on-error: true
+        run: lake build macosGtkApp
+
+      # The pinned subset (SRC/TOOLS/corpus/pinned.txt), as in ci.yml. actions/cache v4.2.0.
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      # A site may refuse a runner (HTTP 403): then the files that did arrive are measured, and
+      # a warning says that some are missing. pinned.py deletes a file whose SHA-256 is wrong.
+      - name: Fetch and verify the pinned corpus subset
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch || echo "::warning::the pinned corpus is not complete here"
+
+      # The app measures itself in headless sessions of its test build: no window is shown (SRC/DOC/macos-smoke.md). It exits
+      # with 1 when a threshold of M8 or the session on three papers fails; the JSON is written first.
+      # Without files it would exit with 0 ("skipped"), so the JSON must be there.
+      - name: Corpus pass and session of the app
+        timeout-minutes: 60
+        run: |
+          mkdir -p "$RUNNER_TEMP/timing"
+          set -o pipefail
+          rc=0
+          SRC/TOOLS/macos-corpus.sh --no-build --no-fetch --corpus SRC/TEST/corpus/files --timeout 300 \
+            --json "$RUNNER_TEMP/timing/macos-corpus.json" --out "$RUNNER_TEMP/corpus-out" \
+            2>&1 | tee "$RUNNER_TEMP/timing/macos-corpus.txt" || rc=$?
+          [ -f "$RUNNER_TEMP/timing/macos-corpus.json" ] || { echo "::error::nothing was measured"; exit 1; }
+          # A hosted runner (3 cores of a shared machine) is no place to judge the speed: when that threshold alone is
+          # missed, it is a warning. Every other one still fails the job.
+          missed="$(grep -E '^macos-corpus: M8 .* NO *$' "$RUNNER_TEMP/timing/macos-corpus.txt" || true)"
+          if [ "$rc" = 1 ] && [ -n "$missed" ] && ! printf '%s\n' "$missed" | grep -vq 'p95 time to display'; then
+            echo "::warning::p95 time to display is over the threshold on this runner"
+            rc=0
+          fi
+          exit "$rc"
+
+      # Three more rounds in turn: the lean-gtk viewer, the app, the lean-gtk viewer. The app is measured without a window (its
+      # headless sessions), the lean-gtk viewer in a real one, so it also draws its frames in that time.
+      - name: The corpus again, both viewers in turn
+        id: turns
+        if: ${{ !cancelled() && steps.gtk.outcome == 'success' }}
+        timeout-minutes: 60
+        run: |
+          t="$RUNNER_TEMP/timing"; mkdir -p "$t"
+          shopt -s nullglob
+          files=(SRC/TEST/corpus/files/*.pdf)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::no corpus file to measure"; exit 1; }
+          gtk() {
+            python3 -I SRC/TOOLS/gui-times.py --pages --out "$t/gtk-logs-$1" --json "$t/macos-gtk-corpus-$1.json" \
+              --summary "$GITHUB_STEP_SUMMARY" SRC/NATIVE/macos/gtk/build/test/LeanPdfGtkSmoke "${files[@]}"
+          }
+          rc=0
+          uptime; gtk 1 || rc=1
+          # Its thresholds were judged above.
+          uptime
+          SRC/TOOLS/macos-corpus.sh --no-build --no-fetch --no-session --corpus SRC/TEST/corpus/files --timeout 300 \
+            --json "$t/macos-corpus-2.json" --out "$RUNNER_TEMP/corpus-out-2" > "$t/macos-corpus-2.txt" 2>&1 || tail -n 5 "$t/macos-corpus-2.txt"
+          uptime; gtk 2 || rc=1
+          uptime
+          exit "$rc"
+
+      # The gate is for a window of 1920 x 1080; the desktop of the runner is smaller (30.c11). Only from here on, so that the
+      # rounds above stay comparable with those of earlier runs.
+      - name: A larger display mode for the frames
+        if: ${{ !cancelled() && steps.gtk.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/timing"
+          swift SRC/NATIVE/macos/gtk/display-mode.swift 2>&1 | tee "$RUNNER_TEMP/timing/display-mode.txt"
+          [ "${PIPESTATUS[0]}" = 0 ] || echo "::warning::no display mode of 1920 x 1080; the window will be smaller"
+
+      # The app has no such measurement: Swift draws its scrolling by itself.
+      - name: The frames of the lean-gtk viewer while it scrolls
+        if: ${{ !cancelled() && steps.gtk.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          t="$RUNNER_TEMP/timing"; mkdir -p "$t"
+          files=(); for n in arxiv-1706.03762 arxiv-2303.08774; do
+            f="SRC/TEST/corpus/files/$n.pdf"; if [ -f "$f" ]; then files+=("$f"); else echo "::warning::$n is missing"; fi
+          done
+          [ ${#files[@]} -gt 0 ] || { echo "::error::no paper to measure"; exit 1; }
+          python3 -I SRC/TOOLS/gui-times.py --scroll --runs 5 --out "$t/gtk-logs-scroll" --json "$t/macos-gtk-scroll.json" \
+            --summary "$GITHUB_STEP_SUMMARY" SRC/NATIVE/macos/gtk/build/test/LeanPdfGtkSmoke "${files[@]}"
+
+      - name: Side by side
+        if: ${{ !cancelled() && steps.turns.outcome != 'skipped' }}
+        run: |
+          t="$RUNNER_TEMP/timing"
+          shopt -s nullglob
+          { echo; echo "### macOS: both viewers, the pinned corpus"; echo
+            python3 -I SRC/TOOLS/timing-table.py --name macos-corpus=LeanPdf.app "$t"/macos-corpus*.json "$t"/macos-gtk-corpus-*.json
+          } | tee "$t/macos-side-by-side.md" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # `continue-on-error` above would hide it.
+      - name: The lean-gtk viewer was measured
+        if: ${{ !cancelled() }}
+        run: '[ "${{ steps.gtk.outcome }}" = success ] || { echo "::error::the lean-gtk viewer was not built"; exit 1; }'
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/timing"
+          { sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; uptime; } | tee "$RUNNER_TEMP/timing/machine.txt"
+          python3 -I - "$RUNNER_TEMP/timing/macos-corpus.json" "$RUNNER_TEMP/timing/macos-corpus.txt" >> "$GITHUB_STEP_SUMMARY" <<'PYTHON'
+          import json, os, sys
+          if not os.path.exists(sys.argv[1]):
+              sys.exit("no JSON")
+          r = json.load(open(sys.argv[1]))
+          def cell(xs):
+              xs = sorted(x for x in xs if x >= 0)
+              return "%.1f / %.1f / %.0f" % (xs[len(xs) // 2], xs[min(len(xs) - 1, int(.95 * len(xs)))], xs[-1]) if xs else "none"
+          def row(name, fs):
+              mib = lambda k: max(f.get(k, 0) for f in fs) / 1048576
+              every = lambda k: [x for f in fs for x in f.get(k, [])]
+              print("| %s | %d | %s | %s | %s | %.0f, %.0f |" % (name, sum(f.get("pages", 0) for f in fs),
+                    cell([f.get("open_ms", -1) for f in fs]), cell(every("ttd_ms")), cell(every("wait_ms")),
+                    mib("peak_app_bytes"), mib("peak_worker_bytes")))
+          fs = r["files"]
+          print("### The macOS app on the pinned corpus: %d of %d files opened\n" % (sum(bool(f.get("opened")) for f in fs), len(fs)))
+          print("Measured by the app itself (SRC/DOC/macos-smoke.md). Times in ms, median / p95 / longest; peak footprint in MiB.\n")
+          print("| File | Pages | Open | Time to display | Wait after Next page | Memory: app, worker |\n|" + "---|" * 6)
+          for f in fs:
+              row(f["file"], [f])
+          if fs:
+              row("**all**", fs)
+          print("\n```")
+          print("".join(l for l in open(sys.argv[2], errors="replace") if "M8" in l or "session" in l or "FAIL" in l), end="")
+          print("```")
+          PYTHON
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the numbers
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: viewer-timing-macos
+          path: ${{ runner.temp }}/timing/
+          if-no-files-found: warn
+          retention-days: 90
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+      # Bump to rebuild the cached Tcl/Tk prefix when the recipe below changes.
+      TCLTK_RECIPE: r2
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # The tcl and tk [[source]] entries of veriapps-build.toml (name, version, file, SHA-256):
+      # the same pinned archives as the Linux release. Their hashes key the Tcl/Tk cache.
+      - name: Read the pinned Tcl/Tk sources
+        id: src
+        run: |
+          set -euo pipefail
+          python -I -c '
+          import sys, tomllib
+          for s in tomllib.load(open(sys.argv[1], "rb"))["source"]:
+              if s["name"] in ("tcl", "tk"):
+                  print(s["name"], s["version"], s["file"], s["sha256"])
+          ' veriapps-build.toml | tr -d '\r' > "$RUNNER_TEMP/tcltk-sources.txt"
+          cat "$RUNNER_TEMP/tcltk-sources.txt"
+          while read -r name version file sha; do
+            echo "${name}_sha=$sha" >> "$GITHUB_OUTPUT"
+          done < "$RUNNER_TEMP/tcltk-sources.txt"
+
+      # MSYS2 CLANG64: UCRT C runtime and the LLVM toolchain, as Lean's own Windows build (the
+      # CRT step of windows.yml checks lean.exe). clang (with llvm-tools: windres, objdump, ar), pkgconf
+      # (pkg-config.exe, read by the lakefile), zlib (tcl.pc's Requires.private), make.
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64)
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            make
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-zlib
+
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "LGTK_CLANG64=$env_w" >> "$GITHUB_ENV"  # without it lean-gtk compiles a window that refuses to open
+          echo "TCLTK_PREFIX=$(cygpath -m "$RUNNER_TEMP")/tcltk" >> "$GITHUB_ENV"
+          ls "$(cygpath -u "$env_w")/bin" | grep -E '^(clang|pkg-config|pkgconf|llvm-objdump|objdump|windres|ar|ranlib)\.exe$'
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # actions/cache v4.2.0. Keyed on the archives' SHA-256 (and the recipe revision): the prefix
+      # is rebuilt only when a pinned archive or this recipe changes.
+      - name: Cache the built Tcl/Tk
+        id: tcltk-cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ${{ runner.temp }}/tcltk
+          key: tcltk-windows-clang64-${{ steps.src.outputs.tcl_sha }}-${{ steps.src.outputs.tk_sha }}-${{ env.TCLTK_RECIPE }}
+
+      # Each archive goes into a fresh directory and must match the pinned SHA-256, or the job
+      # stops (the URLs of release.yml's linux-bundle job).
+      - name: Fetch and verify the pinned Tcl/Tk archives
+        if: steps.tcltk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/tcltk-deps"
+          rm -rf "$src"; mkdir -p "$src"
+          while read -r name version file sha; do
+            url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}"
+            mkdir -p "$src/$name"
+            curl -sSfL --retry 5 --retry-delay 10 -o "$src/$name/$file" "$url"
+            echo "$sha  $src/$name/$file" | sha256sum -c -
+          done < "$RUNNER_TEMP/tcltk-sources.txt"
+
+      # Decisions 20.1 (c): win/configure + make under MSYS2, the Linux options (`pkgs/`
+      # emptied, --disable-zipfs) plus --enable-64bit. Shared build: tcl90.dll, tcl9tk90.dll and
+      # the import libraries Lean's lld links. The Windows Tcl build copies the source archive's
+      # prebuilt zlib1.dll and libtommath.dll (compat/zlib/win64, libtommath/win64) instead of
+      # compiling them; they come from the same SHA-256-pinned archive.
+      - name: Build Tcl/Tk 9.0.4 (win/configure, CLANG64)
+        if: steps.tcltk-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          t="$(cygpath -u "$RUNNER_TEMP")"
+          b="$t/tcltk-build"
+          rm -rf "$b" "$(cygpath -u "$TCLTK_PREFIX")"; mkdir -p "$b/tcl" "$b/tk"
+          tar -xzf "$t/tcltk-deps/tcl/tcl9.0.4-src.tar.gz" -C "$b/tcl" --strip-components=1
+          tar -xzf "$t/tcltk-deps/tk/tk9.0.4-src.tar.gz" -C "$b/tk" --strip-components=1
+          rm -rf "$b"/tcl/pkgs/*
+          export CC=clang
+          (cd "$b/tcl/win" && ./configure --prefix="$TCLTK_PREFIX" --enable-64bit --disable-zipfs \
+            && make -j4 && make install)
+          (cd "$b/tk/win" && ./configure --prefix="$TCLTK_PREFIX" --with-tcl="$TCLTK_PREFIX/lib" \
+            --enable-64bit --disable-zipfs && make -j4 && make install)
+          # Tcl/Tk 9.0.4's win/configure leaves autoconf placeholders the unix one fills in
+          # (`@TCL_PC_REQUIRES_PRIVATE@`, `@TCL_PC_CFLAGS@`, `@TK_DEMO_DIR@`) in the installed
+          # .pc files; pkg-config then looks for a package named `@TCL_PC_REQUIRES_PRIVATE@` and
+          # fails. Drop them (they are empty on this build).
+          sed -i 's/@[A-Z_]*@//g' "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tcl.pc \
+            "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tk.pc
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          echo "LEAN_PREFIX=$(cygpath -m "$HOME/.elan/toolchains/$(sed 's|/|--|; s|:|---|' lean-toolchain)")" >> "$GITHUB_ENV"
+
+      # lean-gtk's lakefile starts `python3`, and the runner's Python is only called python.exe (as in windows.yml).
+      - name: Provide python3
+        run: |
+          set -euo pipefail
+          dir="$(dirname "$(command -v python)")"
+          [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
+          cygpath -w "$dir" >> "$GITHUB_PATH"
+          "$dir/python3.exe" --version
+
+      # actions/cache v4.2.0. Its own key prefix: this job builds the targets of both viewers.
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-windows-timing-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-windows-timing-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+            lake-windows-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+            lake-windows-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      # PKG_CONFIG_PATH is set before the first `lake` call: the lakefile computes the viewer's
+      # Tk link flags when it is elaborated (`tkLinkArgs`), with CLANG64's pkg-config.exe
+      # (`winClang64`, from LEANPDF_CLANG64). The shim compiles with CLANG64's clang.
+      - name: Build viewer and viewer-test
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$TCLTK_PREFIX/lib/pkgconfig"
+          pc="$(cygpath -u "$LEANPDF_CLANG64")/bin/pkg-config.exe"
+          echo "pkg-config --cflags tk: $("$pc" --cflags tk)"
+          echo "pkg-config --libs tk: $("$pc" --libs tk)"
+          set +e
+          lake -R build -v viewer viewer-test worker > "$RUNNER_TEMP/lake-viewer.log" 2>&1
+          rc=$?
+          set -e
+          grep -v '^trace: ' "$RUNNER_TEMP/lake-viewer.log" | tail -60
+          echo "=== the shim's compile and the viewer links"
+          grep -E 'tk_shim|viewer(-test)?\.exe' "$RUNNER_TEMP/lake-viewer.log" | grep -vE '^(✔|ℹ|⚠)' || true
+          # Lake passes the link arguments in a response file; its non-object lines are the flags.
+          for r in .lake/build/bin/viewer.exe.rsp .lake/build/bin/viewer-test.exe.rsp; do
+            if [ -f "$r" ]; then echo "--- $r (the flags: object files left out)"; grep -vE '\.(o|noexport)"$' "$r" || true; fi
+          done
+          exit "$rc"
+
+      # viewer-gtk-win.exe, and viewer-gtk-win-smoke.exe, the same program with a meter around its window. When this fails, the
+      # existing viewer is measured all the same. PKG_CONFIG_PATH as above, or Lake would make its settings anew.
+      - name: Build the lean-gtk viewer and its test program
+        id: gtk
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$TCLTK_PREFIX/lib/pkgconfig"
+          lake build windowsGtkApp
+          ls -la .lake/build/bin/*.exe
+
+      # Decisions 20.1 (d): the executables with the Tcl/Tk DLLs next to them (no PATH entry)
+      # and the script libraries in <bin>/../lib, where Tcl looks relative to its DLL. Staged
+      # outside .lake so the Lake cache holds only Lake's outputs.
+      - name: Stage viewer, DLLs and Tcl/Tk libraries
+        run: |
+          set -euo pipefail
+          p="$(cygpath -u "$TCLTK_PREFIX")"
+          s="$(cygpath -u "$RUNNER_TEMP")/stage"
+          rm -rf "$s"; mkdir -p "$s/bin" "$s/lib"
+          cp .lake/build/bin/viewer.exe .lake/build/bin/viewer-test.exe .lake/build/bin/worker.exe "$s/bin/"
+          cp "$p"/bin/*.dll "$s/bin/"
+          cp -R "$p/lib/tcl9.0" "$p/lib/tk9.0" "$s/lib/"
+          if [ -d "$p/lib/tcl9" ]; then cp -R "$p/lib/tcl9" "$s/lib/"; fi
+          ls -la "$s/bin" "$s/lib"
+          echo "STAGE=$s" >> "$GITHUB_ENV"
+
+      # The pinned subset (SRC/TOOLS/corpus/pinned.txt), as in ci.yml. actions/cache v4.2.0.
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      # A site may refuse a runner (HTTP 403): then the files that did arrive are measured, and
+      # a warning says that some are missing. pinned.py deletes a file whose SHA-256 is wrong.
+      - name: Fetch and verify the pinned corpus subset
+        run: python -I SRC/TOOLS/corpus/pinned.py --fetch || echo "::warning::the pinned corpus is not complete here"
+
+      # The runner's screen starts small (1024 x 768 at the time of writing). 1920 x 1080 is the size of the Linux
+      # measurement; where it is refused, the window is smaller, and the table says so.
+      - name: Ask for a screen of 1920 x 1080
+        shell: powershell
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Output "::warning::the screen keeps its size: $_" }
+          Get-CimInstance Win32_VideoController | Format-List Name, CurrentHorizontalResolution, CurrentVerticalResolution, CurrentRefreshRate
+          exit 0
+
+      # The released programs, from outside (SRC/TOOLS/viewer-timing.py says what each number means), in turn. First the
+      # two papers of the Linux table: three rounds of two starts, with zooming and the wheel.
+      - name: Start, zoom and scrolling on two papers
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 45
+        run: |
+          set -uo pipefail
+          t="$(cygpath -m "$RUNNER_TEMP")/timing"; mkdir -p "$t"
+          files=(); for n in arxiv-1706.03762 arxiv-2303.08774; do
+            f="SRC/TEST/corpus/files/$n.pdf"; if [ -f "$f" ]; then files+=("$f"); else echo "::warning::$n is missing"; fi
+          done
+          [ ${#files[@]} -gt 0 ] || { echo "::error::no paper to measure"; exit 1; }
+          programs=("$(cygpath -m "$STAGE")/bin/viewer.exe")
+          [ '${{ steps.gtk.outcome }}' = success ] && programs+=(.lake/build/bin/viewer-gtk-win.exe)
+          rc=0
+          for round in 1 2 3; do for p in "${programs[@]}"; do
+            name="$(basename "$p" .exe)"
+            python -I SRC/TOOLS/viewer-timing.py --runs 2 --steps 60 --zooms 16 --quiet-start 3 --limit 180 \
+              --json "$t/windows-scroll-$name-$round.json" "$p" "${files[@]}" 2>&1 | tee -a "$t/windows-scroll.txt" || rc=1
+          done; done
+          { echo; echo "### Windows: both viewers, start, zoom and wheel"; echo
+            python -I SRC/TOOLS/timing-table.py "$t"/windows-scroll-*.json
+          } | tee "$t/windows-side-by-side.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      # Then every file of the subset: one start, and up to 30 presses of Page Down.
+      - name: The pinned corpus, a window at a time
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 75
+        run: |
+          set -uo pipefail
+          t="$(cygpath -m "$RUNNER_TEMP")/timing"; mkdir -p "$t"
+          shopt -s nullglob
+          files=(SRC/TEST/corpus/files/*.pdf)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::no corpus file to measure"; exit 1; }
+          programs=("$(cygpath -m "$STAGE")/bin/viewer.exe")
+          [ '${{ steps.gtk.outcome }}' = success ] && programs+=(.lake/build/bin/viewer-gtk-win.exe)
+          rc=0
+          for p in "${programs[@]}"; do
+            name="$(basename "$p" .exe)"
+            python -I SRC/TOOLS/viewer-timing.py --runs 1 --steps 0 --pages 30 --quiet-start 3 --limit 180 \
+              --json "$t/windows-corpus-$name.json" --summary "$(cygpath -m "$GITHUB_STEP_SUMMARY")" \
+              "$p" "${files[@]}" 2>&1 | tee -a "$t/windows-corpus.txt" || rc=1
+          done
+          { echo; echo "### Windows: both viewers, the pinned corpus"; echo
+            python -I SRC/TOOLS/timing-table.py "$t"/windows-corpus-*.json
+          } | tee -a "$t/windows-side-by-side.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      # What only the lean-gtk viewer can tell of itself: the time of each page of the corpus as in viewer-corpus.md, and its frames.
+      - name: The lean-gtk viewer from inside, corpus and frames
+        if: ${{ !cancelled() && steps.gtk.outcome == 'success' }}
+        timeout-minutes: 45
+        run: |
+          set -uo pipefail
+          t="$(cygpath -m "$RUNNER_TEMP")/timing"; mkdir -p "$t"
+          shopt -s nullglob
+          files=(SRC/TEST/corpus/files/*.pdf); papers=(SRC/TEST/corpus/files/arxiv-{1706.03762,2303.08774}.pdf)
+          [ ${#files[@]} -gt 0 ] && [ ${#papers[@]} -gt 0 ] || { echo "::error::no file to measure"; exit 1; }
+          s="$(cygpath -m "$GITHUB_STEP_SUMMARY")"; smoke=.lake/build/bin/viewer-gtk-win-smoke.exe rc=0
+          python -I SRC/TOOLS/gui-times.py --pages --out "$t/gtk-logs" --json "$t/windows-gtk-pages.json" --summary "$s" \
+            "$smoke" "${files[@]}" || rc=1
+          python -I SRC/TOOLS/gui-times.py --scroll --runs 5 --out "$t/gtk-logs-scroll" --json "$t/windows-gtk-scroll.json" \
+            --summary "$s" "$smoke" "${papers[@]}" || rc=1
+          exit "$rc"
+
+      # `continue-on-error` above would hide it.
+      - name: The lean-gtk viewer was measured
+        if: ${{ !cancelled() }}
+        run: '[ "${{ steps.gtk.outcome }}" = success ] || { echo "::error::the lean-gtk viewer was not built"; exit 1; }'
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the numbers
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: viewer-timing-windows
+          path: ${{ runner.temp }}/timing/
+          if-no-files-found: warn
+          retention-days: 90

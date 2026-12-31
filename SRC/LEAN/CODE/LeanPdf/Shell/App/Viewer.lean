@@ -18,6 +18,7 @@ import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.App.Icons
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.App.Fallback
+import LeanPdf.Shell.App.Words
 import LeanPdf.Shell.Fonts
 import LeanPdf.Shell.Worker.ClientApp
 
@@ -1104,52 +1105,22 @@ def State.isTiled (s : State) (p : Nat) : Bool :=
 def State.hasTiles (s : State) (p : Nat) : Bool :=
   s.tiles.any (·.key.key.page == p)
 
-/-- What the status line adds for the view mode (nothing in the default view, vertical
-scrolling without spreads, task 9.r1). -/
-def modeNote (s : State) : String :=
-  let sc := match s.scroll with
-    | .page => "page scrolling"
-    | .vertical => ""
-  let sp := match s.spread with
-    | .none => ""
-    | .odd => "odd spreads"
-    | .even => "even spreads"
-  let sp := if s.rtl && s.spread != .none then s!"{sp}, right to left" else sp
-  match sc, sp with
-  | "", "" => ""
-  | a, "" => s!"; {a}"
-  | "", b => s!"; {b}"
-  | a, b => s!"; {a}, {b}"
+/-- What the status line adds for the view mode (`modeNoteOf`). -/
+def modeNote (s : State) : String := modeNoteOf s.scroll s.spread s.rtl
 
 #guard modeNote {} == "" && modeNote { scroll := .page, spread := .odd } ==
   "; page scrolling, odd spreads" && modeNote { spread := .even } == "; even spreads" &&
   modeNote { spread := .odd, rtl := true } == "; odd spreads, right to left" &&
   modeNote { rtl := true } == ""
 
-/-- Last path component of a file name (for the window title). -/
-def baseName (path : String) : String :=
-  (System.FilePath.mk path).fileName.getD path
+/-- The open file's flags (`flagsOf`). -/
+def State.flags (s : State) : List String := flagsOf s.repaired s.encrypted
 
-/-- The open file's flags as words (task 22.4, the macOS title bar's *Repaired* and
-*Encrypted*): `[]`, `["repaired"]`, `["encrypted"]` or both, in that order. -/
-def State.flags (s : State) : List String :=
-  (if s.repaired then ["repaired"] else []) ++ (if s.encrypted then ["encrypted"] else [])
+/-- The flags in the window title (`flagTextOf`). -/
+def State.flagText (s : State) : String := flagTextOf s.repaired s.encrypted
 
-/-- The flags in the window title (task 22.4): ` (repaired)`, ` (encrypted)`,
-` (repaired, encrypted)`, or nothing for a plain file. -/
-def State.flagText (s : State) : String :=
-  match s.flags with
-  | [] => ""
-  | fs => s!" ({", ".intercalate fs})"
-
-/-- The flags in the status line (task 22.4), as `showStatus` appends them before the open
-notes and the zero-page message carries them: what each flag means, as the macOS title bar's
-tooltips say it. -/
-def State.flagNote (s : State) : String :=
-  (if s.repaired then
-    "; repaired (the file is damaged: it was opened by the repair path and may not show as \
-    its author intended)" else "") ++
-  (if s.encrypted then "; encrypted (opened with the empty user password)" else "")
+/-- The flags in the status line (`flagNoteOf`). -/
+def State.flagNote (s : State) : String := flagNoteOf s.repaired s.encrypted
 
 /-- Window title: `LeanPDF`, or `NAME - page k/n - LeanPDF`, with `* ` in front while there
 are unsaved marks (task 9.5c); `NAME` is the
@@ -2676,14 +2647,6 @@ def pageErr (e : Error) : String :=
     else renderError e
   | _ => renderError e
 
-/-- What went wrong with a worker request, as text. -/
-def failText : Worker.ClientError → String
-  | .notEncodable => "the request does not fit the protocol"
-  | .timeout => "no answer in time"
-  | .exited d => d
-  | .tooLong n => s!"its answer of {n} bytes is above the cap"
-  | .badFrame _ => "its answer does not decode"
-
 /-- The status text of a render that hit the deadline. -/
 def timeoutText (deadlineMs : Nat) : String :=
   let t := if deadlineMs % 1000 == 0 then s!"{deadlineMs / 1000} s" else s!"{deadlineMs} ms"
@@ -2707,9 +2670,6 @@ def outOfReply (deadlineMs : Nat) : Worker.Reply → RenderOut
 def incompleteOfReply : Worker.Reply → Bool
   | .response (.image w h data false) _ => data.size == 4 * w * h
   | _ => false
-
-/-- What the status line and the canvas say of a page or tile drawn partly (tasks 13.4d, 29.6). -/
-def partialText : String := "page drawn partly: render work limit reached"
 
 #guard incompleteOfReply (.response (.image 1 1 ⟨#[1, 2, 3, 4]⟩ false) 0)
 #guard !incompleteOfReply (.response (.image 1 1 ⟨#[1, 2, 3, 4]⟩ true) 0) &&
@@ -5129,27 +5089,6 @@ def syncViewVars (s : State) : App Unit := do
   discard <| run ["set", "::leanpdf::continuous", if s.scroll == .vertical then "1" else "0"]
   showViewChoice s s.doc.isSome
 
-/-- A file name or path as shown in the identity line: controls and bidi overrides
-(`Links.unsafeChar`, which could reorder or hide the surrounding text) become spaces. -/
-def identityClean (t : String) : String :=
-  t.map fun c => if Links.unsafeChar c then ' ' else c
-
-/-- **The trusted identity line** (task 12.5, Plan.md §6 Phase 12 "Honest UI for
-degraded/hidden content"): which application shows which file — the file name and its path,
-never anything the document says about itself (no `/Title`). -/
-def identityLine (path : Option String) : String :=
-  match path with
-  | none => s!"{Menu.appName}: no document"
-  | some p =>
-    s!"{Menu.appName} is showing {identityClean (baseName p)} ({identityClean p}) - this line \
-      is drawn by {Menu.appName}, never by the document"
-
-#guard identityLine none == "LeanPDF: no document"
-#guard identityLine (some "/a/b.pdf") == "LeanPDF is showing b.pdf (/a/b.pdf) - this line \
-  is drawn by LeanPDF, never by the document"
-#guard identityLine (some "/d/x\u202Eftp.pdf") == "LeanPDF is showing x ftp.pdf (/d/x ftp.pdf) - \
-  this line is drawn by LeanPDF, never by the document"
-
 /-- Whether the identity line is shown: a document is open and has the window in full screen
 or hides parts of it (toolbar, menubar or scroll bars), where it could imitate another
 application or a system dialog over the whole window. -/
@@ -5243,12 +5182,6 @@ def centerWindow : App Unit := do
   let (ww, wh, sw, sh) := (← get "width", ← get "height", ← get "screenwidth", ← get "screenheight")
   discard <| run ["wm", "geometry", ".", s!"+{(sw - ww) / 2}+{(sh - wh) / 2}"]
 
-/-- The status note while the document's preferences hide parts of the window. -/
-def hiddenNote : String := "the document hides parts of the window (Escape shows them)"
-
-/-- The status note while the document is shown in full screen. -/
-def fullScreenNote : String := "full screen (Escape leaves)"
-
 /-- **Applies the document's open settings** (task 9.r8, `Core.Doc.OpenSettings.read`) to the
 state `resetOpenView` left: `/PageLayout` → view mode, `/Direction /R2L` → right-to-left
 spreads, `/OpenAction` (a destination or a GoTo action only, never anything else) → page, zoom
@@ -5304,28 +5237,6 @@ def escapeWindow (st : IO.Ref State) : App Bool := do
 
 /-! ## The document worker at open and close (task 12.2c) -/
 
-/-- Display text from the worker (outline titles, names): unsafe characters
-(`Links.unsafeChar`: controls, bidi overrides) as spaces, at most `Links.maxTitle` characters,
-as `Links.textString` does for the titles read in this process. -/
-def safeText (s : String) : String :=
-  String.ofList ((s.toList.take Links.maxTitle).map fun c => if Links.unsafeChar c then ' ' else c)
-
-/-- What activating an outline item of the worker does (as `Links.actionOf`; a URI is shown
-percent-encoded by `Links.uriText` of its bytes, `Links.wireUriText`, as for a link). -/
-def actionOfTarget : Worker.Protocol.Target → Links.Action
-  | .none => .none
-  | .page i f => let (l, t) := Links.fitPos f; .goto ⟨i, l, t⟩
-  | .danglingDest _ => .badPage
-  | .unresolved n => .unresolved (safeText n)
-  | .uri u => .uri (Links.wireUriText u)
-  | .action k => if k == "URI" then .other "URI (no address)" else .other (Links.uriText k.toUTF8.toList)
-
-/-- An outline item of the worker as an outline entry (as `Links.outlineEntries`). -/
-def entryOfItem (it : Worker.Protocol.OutlineItem) : Links.Entry :=
-  { title := safeText it.title, depth := it.depth,
-    isOpen := match it.count with | some c => decide (0 < c) | none => false,
-    action := actionOfTarget it.target }
-
 /-- The preview's worker is stopped and its document forgotten (task 29.9): no edited saved mark any
 more, or another document. -/
 def previewStop (st : IO.Ref State) : App Unit := do
@@ -5342,35 +5253,6 @@ def workerStop (st : IO.Ref State) : App Unit := do
   App.modifyRef st fun s => { s with srcSerial := s.srcSerial + 1, workerSrc := none, opening := none,
                                      outlineAsk := none, fontJobs := #[], attJobs := #[] }
   if let some ses := (← App.getRef st).worker then ses.setDoc none
-
-/-- **The outline of the worker's reply** (task 29.9): its entries, or the note `outline
-unavailable: …`. The outline is never read in this process after a worker failure. `none` for a
-cancelled request (another document). -/
-def outlineOfReply : Worker.Reply → Option (Except String (Array Links.Entry))
-  | .response (.outline items) _ => some (.ok (Links.clampDepths 0 (items.map entryOfItem)).toArray)
-  | .response (.error _ m) _ => some (.error s!"outline unavailable: {m}")
-  | .response _ _ =>
-    some (.error "outline unavailable: the document worker answered with another message")
-  | .failed .timeout => some (.error "outline unavailable: the document took too long")
-  | .failed e => some (.error s!"outline unavailable: the document worker stopped: {failText e}")
-  | .cancelled => none
-
-#guard (outlineOfReply (.response (.outline []) 0)).any (·.toBool)
-#guard match outlineOfReply (.failed .timeout) with
-  | some (.error m) => m == "outline unavailable: the document took too long" | _ => false
-
-/-- The names of a listed attachment made safe to show and to propose as a file name again (as
-`safeText`): an honest worker's entry is already clean (`Core.Doc.Attachments.entryOf`). -/
-def cleanAttachment (a : Core.Doc.Attachments.Attachment) : Core.Doc.Attachments.Attachment :=
-  let clean (m : Nat) (t : String) : String := String.ofList (Core.Doc.Attachments.clean m t.toList)
-  { a with name := clean Core.Doc.Attachments.maxNameChars a.name
-           fileName := Core.Doc.Attachments.fileNameOf a.fileName
-           desc := a.desc.map (clean Core.Doc.Attachments.maxDescChars)
-           mime := a.mime.map (clean 100), created := a.created.map (clean 100)
-           modified := a.modified.map (clean 100) }
-
-#guard (cleanAttachment { name := "a\nb", fileName := "../x:y.txt" }).fileName == "x_y.txt" &&
-  (cleanAttachment { name := "a\nb", fileName := "f" }).name == "a b"
 
 /-- The page-area text of a file that could not be opened (task 19.7, LIN-4): the file's name
 (`identityClean`) and the reason, a sentence from the shared table (`Api.pdfOpenMessage`). -/
@@ -8633,27 +8515,6 @@ def startWorker (hooks : Hooks) :
   let ses ← Worker.ClientApp.Session.start { limits, deadlineMs, start := ← workerStart }
   return (some ses, if off then "LEANPDF_VIEWER_WORKER=0 ignored (it works only in viewer-dev)"
     else "", none)
-
-/-- The status-line note while the viewer runs under x64 emulation on ARM64 (`Op.x64Emulated`,
-ledger Decisions 2026-12-15 (21.5b)). -/
-def emulationNote : String :=
-  "x64 emulation on ARM64: the document worker runs without its dynamic-code protection"
-
-/-- The title of the startup warning under x64 emulation (`emulationWarning`). -/
-def emulationTitle : String := "Weaker protection under x64 emulation"
-
-/-- The startup warning under x64 emulation on ARM64 (ledger Decisions 2026-12-15 (21.5b)):
-what still holds, the one protection that is off, what that costs, and the alternative. -/
-def emulationWarning : String :=
-  "LeanPDF is an x64 program running under emulation on an ARM64 PC.\n\n" ++
-  "Still in force: the document worker that reads each PDF runs in an AppContainer with no " ++
-  "capabilities and in a job object with memory and CPU limits. It cannot read or write your " ++
-  "files, use the network, start programs or open other processes.\n\n" ++
-  "Turned off: the worker cannot be forbidden to create executable code at run time, because " ++
-  "Windows' x64 emulator needs to. A memory-safety bug in the worker's native code (its image " ++
-  "decoders) would be easier to turn into running an attacker's code inside the worker. It " ++
-  "would still be confined as above.\n\n" ++
-  "On an x86_64 Windows PC this protection stays on. For documents you do not trust, prefer one."
 
 /-- Parses a window size `WxH` (`LEANPDF_VIEWER_GEOMETRY`), each side 200–10000 pixels. -/
 def parseGeometry (g : String) : Option (Nat × Nat) :=

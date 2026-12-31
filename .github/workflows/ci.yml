@@ -41,7 +41,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60  # 48 without a cache, as after a new lean-gtk (2026-12-28)
     env:
       # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
       ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
@@ -58,7 +58,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -168,7 +168,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -297,6 +297,142 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Task 30.15: the lean-gtk viewer. Its own job: its programs and their tests are no default targets, so the
+  # other jobs build only its specs and proofs. No Tk here.
+  viewer-gtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # A cache of its own, as each job has: this one holds the programs of the lean-gtk viewer too.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-viewer-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-viewer-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      # x11-apps has xwd, x11-utils xprop; the fonts are the substitutes that the documents need.
+      - name: Install Xvfb, xdotool and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential python3 curl \
+            xvfb xauth xdotool x11-apps x11-utils fonts-urw-base35
+
+      # The guards read the C API's modules too (macosFfi), which no default target builds.
+      - name: Build
+        run: |
+          lake build
+          lake build LeanPdfGtk viewer-gtk viewer-gtk-times viewer-gtk-test worker macosFfi
+
+      - name: Checks at compile time, and the account of the viewers' differences
+        run: |
+          lake build GuiTests
+          python3 -I SRC/LEAN/TEST/GuiTests/account.py
+
+      - name: Guards
+        run: SRC/TOOLS/check-hygiene.sh
+
+      # Task 30.24: no socket but the display's, no library of X, fonts or sound, no loading of libraries by us. What
+      # is required and cannot be read is a failure; `--table` prints what was read.
+      - name: Capability scan of viewer-gtk and the worker
+        run: python3 -I SRC/TOOLS/capability-scan.py --table --require viewer-gtk --require worker
+
+      - name: Planted faults for the capability scan
+        run: python3 -I SRC/TOOLS/capability-scan.py --self-test --need elf
+
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      - name: Scripted sessions without a display
+        run: env -u DISPLAY .lake/build/bin/viewer-gtk-test --jobs=4
+
+      - name: Cases that need a display (Xvfb)
+        run: env -u DISPLAY SRC/TOOLS/gui-smoke.sh --jobs 2
+
+      # Task 30.16a: the viewer for macOS with a stand-in for AppKit.
+      - name: The macOS viewer without AppKit
+        run: SRC/NATIVE/macos/gtk/fake.sh
+
+      # Task 30.17a: the viewer for Windows with a stand-in for Win32.
+      - name: The Windows viewer without Win32
+        timeout-minutes: 10
+        run: SRC/NATIVE/windows/gtk/fake.sh
+
+      # Reported only, like the Tk viewer's run: the thresholds on time are not for a shared runner.
+      - name: Corpus run on the pinned subset (Xvfb)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mapfile -t pinned < <(python3 -I SRC/TOOLS/corpus/pinned.py --paths)
+          env -u DISPLAY SRC/TOOLS/gui-corpus.sh --jobs 2 --json gui-corpus.json "${pinned[@]}" 2>&1 | tee gui-corpus.log
+
+      # Task 30.23: the preview bundle of a release (release.yml), packed from what is built above, so that a pull
+      # request shows it. `--no-build` starts no build of its own.
+      - name: Pack the preview bundle and use it
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends imagemagick desktop-file-utils libglib2.0-bin
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 -I SRC/TOOLS/packaging/gtk_bundle.py self-test
+          SRC/TOOLS/packaging/linux/build-gtk.sh --no-build "$RUNNER_TEMP/bundle"
+          SRC/TOOLS/packaging/linux/try-gtk.sh "$RUNNER_TEMP/bundle/LeanPDF-gtk-linux-x86_64.tar.gz" \
+            .lake/build/gui-test/bundle
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the preview bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-linux-x86_64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+          retention-days: 7
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the pictures of failed cases and the corpus results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: viewer-gtk
+          path: |
+            gui-corpus.json
+            gui-corpus.log
+            .lake/build/gui-test/**/*.png
+            .lake/build/gui-smoke/*.txt
+            .lake/build/gui-smoke/*/run.out
+            .lake/build/gui-smoke/gui.view.speed/raw.txt
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+
   # Task 11.4: the native macOS shell (Swift/AppKit, SRC/NATIVE/macos/). macos-26 is the arm64 macOS 26
   # image (also `macos-latest` in Nov 2026); its Xcode has Swift 6 and the macOS 26 SDK the app
   # is written against (26-only calls are gated by `#if compiler(>=6.2)` + `#available`, so an
@@ -327,7 +463,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -435,6 +571,172 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Tasks 30.16a, 30.16b: the lean-gtk viewer for macOS (SRC/NATIVE/macos/gtk/), beside the native app of the job
+  # `macos`. The runner has a window server, so the last steps open real windows. Every step after the build
+  # runs also when one before it failed: one run is to tell as much as it can. Lines with "note:" in the output
+  # are reported only (macOS may refuse pictures of the screen, and events from another program).
+  macos-gtk:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # A cache of its own, as in `viewer-gtk`. actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-macos-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-macos-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      - name: Versions and screens
+        run: |
+          sw_vers
+          xcode-select -p
+          xcrun --sdk macosx --show-sdk-version
+          clang --version | head -n1
+          system_profiler SPDisplaysDataType || true
+
+      - name: Build
+        id: build
+        run: |
+          lake build LeanPdfGtk LeanPdfGtkMac macosGtkLib worker
+
+      - name: Build and sign LeanPdfGtk.app
+        id: app
+        run: lake build macosGtkApp
+
+      - name: The bundle's libraries, oldest system and signature
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: SRC/NATIVE/macos/gtk/native.sh links
+
+      - name: Capability scan of LeanPdfGtk.app and its worker
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: >-
+          python3 -I SRC/TOOLS/capability-scan.py --table --require worker --require app
+          --app SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app
+
+      - name: Planted faults for the capability scan
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: python3 -I SRC/TOOLS/capability-scan.py --self-test --need macho
+
+      # actions/cache v4.2.0
+      - name: Cache pinned corpus files
+        if: ${{ !cancelled() }}
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        if: ${{ !cancelled() }}
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      # Without AppKit: what fails here is not the window's fault.
+      - name: The program with a stand-in for AppKit
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: SRC/NATIVE/macos/gtk/fake.sh
+
+      - name: "Real window: the program plays its own input"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: SRC/NATIVE/macos/gtk/native.sh smoke SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
+
+      - name: "Real window: the shipped program, seen from outside, and quit"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: SRC/NATIVE/macos/gtk/native.sh app SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
+
+      - name: "Real window: the bundle through Launch Services, and files from outside"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: SRC/NATIVE/macos/gtk/native.sh open SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
+
+      # The Linux viewer's test program and the viewer itself link here too: lean-gtk's transport is POSIX, and
+      # its shared memory refuses on macOS.
+      - name: Link viewer-gtk and viewer-gtk-test
+        id: headless
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: lake build viewer-gtk viewer-gtk-test worker
+
+      - name: Scripted sessions without a display
+        if: ${{ !cancelled() && steps.headless.outcome == 'success' }}
+        timeout-minutes: 15
+        run: env -u DISPLAY .lake/build/bin/viewer-gtk-test --jobs=3
+
+      # Task 30.23: the preview bundle of a release (release.yml), packed from the app built above. The script unpacks
+      # it again: the signature and its CDHash are the same, and the packed worker confines itself.
+      - name: Pack the preview bundle
+        id: pack
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          lake build worker-probe
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/macos/build-gtk.sh --no-build "$RUNNER_TEMP/bundle"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the preview bundle
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-macos-arm64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+          retention-days: 7
+
+      # The app of the job `macos`, built here again (about 4 minutes), so that that job stays as it is.
+      - name: Build LeanPdf.app to stand beside it
+        id: other
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        timeout-minutes: 20
+        run: SRC/NATIVE/macos/build.sh
+
+      - name: "Real windows: both apps in one folder show the same file"
+        if: ${{ !cancelled() && steps.other.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          SRC/TOOLS/packaging/macos/try-gtk.sh "$RUNNER_TEMP/bundle/LeanPDF-gtk-macos-arm64.zip" \
+            "$RUNNER_TEMP/macos-gtk" SRC/NATIVE/macos/build/LeanPdf.app
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs and pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: macos-gtk
+          path: |
+            SRC/NATIVE/macos/gtk/build/link.log
+            ${{ runner.temp }}/macos-gtk/
+            .lake/build/gtk-mac-fake/*.log
+            .lake/build/gtk-mac-fake/smoke/window.png
+            .lake/build/gui-test/**/*.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+
   # Task 29.14: the same sources built with the asserts of Lean's generated C and of lean.h live
   # (the normal build compiles them out), and the suites, the fuzzer, the adversarial files and the
   # pinned corpus run on that build (SRC/TOOLS/asserts.sh, which says what it covers). Its own
@@ -458,7 +760,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -515,7 +817,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -605,7 +907,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -672,7 +974,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -692,8 +994,8 @@ jobs:
       - name: Build library
         run: lake build
 
-      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*
-        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof
+      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*, LeanPdfGtkProof.*
+        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof LeanPdfGtkProof
 
   # Phase 1 exit M1 clause 3: object-level differential test against
   # `qpdf --json=2` over the corpus (SRC/TEST/differential/objects.py).
@@ -742,7 +1044,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
@@ -898,7 +1200,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"

@@ -13,6 +13,10 @@
 #   NativeDecide  `native_decide` (its auxiliary `_native…ax_` axiom)       -> fail
 #   Transitive    a theorem reaching an axiom planted in a non-project
 #                 module (PlantedLib.Ax) through a lemma there              -> fail
+#   GtkSorry      a theorem proved by `sorry` in a file that imports LeanGtk (task 30.9; it builds the
+#                 one lean-gtk module that the file needs)                  -> fail
+# That no other program imports lean-gtk is a rule of hygiene.py with a fixture of its own
+# (SRC/LEAN/TOOLS/hygiene-fixtures/gtk-elsewhere).
 # None of these files is part of the library. Exit 0 when every case is as expected.
 set -euo pipefail
 
@@ -24,9 +28,12 @@ quiet=0
 if [ "${1:-}" = "-q" ]; then quiet=1; fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# The entries of LEAN_PATH: on Windows `;` is between them, and Lean does not know Git Bash's `/tmp`.
+sep=:
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) sep=';'; tmp="$(cygpath -m "$tmp")" ;; esac
 
 lp="$(lake env printenv LEAN_PATH)"
-export LEAN_PATH="$tmp:$lp"
+export LEAN_PATH="$tmp$sep$lp"
 mkdir -p "$tmp/AxiomAuditFixture" "$tmp/PlantedLib"
 lean -R "$fxdir" -o "$tmp/PlantedLib/Ax.olean" "$fxdir/PlantedLib/Ax.lean"
 for m in Clean PlantedAxiom Sorry NativeDecide Transitive; do
@@ -39,7 +46,7 @@ status=0
 expect() {
   local name="$1" mod="$2" want="$3" needle="$4" got=0
   out="$(lean --run SRC/LEAN/TOOLS/axiom-audit.lean --prefix AxiomAuditFixture \
-    --module "AxiomAuditFixture.$mod" 2>&1)" || got=$?
+    "${flag:---module}" "AxiomAuditFixture.$mod" 2>&1)" || got=$?
   local ok=1
   [ "$got" = "$want" ] || ok=0
   printf '%s\n' "$out" | grep -qF -- "$needle" || ok=0
@@ -52,10 +59,18 @@ expect() {
   fi
 }
 
+flag=--root
+expect "clean program passes"          Clean        0 "TALLY "
+expect "program with sorry fails"      Sorry        1 "sorryAx"
+expect "missing program fails"         NoSuch       2 "import failed"
+flag=--module
 expect "clean fixture passes"           Clean        0 "axiom-audit: OK"
 expect "planted axiom fails"            PlantedAxiom 1 "VIOLATION theorem AxiomAuditFixture.PlantedAxiom.uses_planted"
 expect "sorry fails"                    Sorry        1 "VIOLATION theorem AxiomAuditFixture.Sorry.unproved"
 expect "native_decide fails"            NativeDecide 1 "VIOLATION theorem AxiomAuditFixture.NativeDecide.by_native"
 expect "axiom planted in a dependency"  Transitive   1 "VIOLATION theorem AxiomAuditFixture.Transitive.bounded"
+lake build +LeanGtk.Core.Len >/dev/null 2>&1
+lean -R "$fxdir" -o "$tmp/AxiomAuditFixture/GtkSorry.olean" "$fxdir/AxiomAuditFixture/GtkSorry.lean" >/dev/null
+expect "sorry beside a lean-gtk import fails" GtkSorry 1 "VIOLATION theorem AxiomAuditFixture.GtkSorry.unproved"
 if [ "$status" = 0 ]; then echo "axiom-audit fixtures: all as expected"; else echo "axiom-audit fixtures: FAILED"; fi
 exit $status

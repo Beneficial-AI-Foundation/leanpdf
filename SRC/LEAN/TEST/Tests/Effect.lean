@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Effect
+import LeanPdf.Shell.Effect.AllOps
 import LeanPdf.Shell.Run
 import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.Views.Common
@@ -40,6 +41,16 @@ monitor must allow and refuse what the policy says:
 * **files touched** (task 17.8): `Op.filesTouched` returns the interpreter's monitor log as it
   is at that point (recording or not), leaves it unchanged, and the viewer panel's rows
   (`Menu.panelRows`) have one row per entry.
+* **the two window toolkits** (task 30.7a): the configuration of the Tk viewer, the worker and the
+  inspector refuses every operation of the lean-gtk viewer's window and the read of `DISPLAY`; the
+  lean-gtk configuration refuses every Tk operation. Under the latter a connection must have been
+  opened in this run, a chooser may start at the home folder or a granted file's folder only,
+  connecting ends the startup phase, and a chooser gives no permission to read a file.
+* **files and addresses of the lean-gtk viewer** (task 30.7b): a folder is listed only for an open
+  chooser that knows it; an answer of the viewer's window gives a permission only if it was on offer (a
+  file the open chooser listed, a file granted before, exactly the address that is opened then), and
+  one chooser gives one; the X authority file is read before the connection only; native panels and
+  drops grant what the interpreter returned. Each of these is refused under the other configurations.
 -/
 
 namespace LeanPdf.Tests.Effect
@@ -461,12 +472,546 @@ def filesTouchedChecks (dir : System.FilePath) : IO Nat := do
     && m.log == tr.flatMap Event.files && m.refusals == 0))
   return f
 
+/-! ## The two window toolkits (task 30.7a) -/
+
+/-- The configuration of the lean-gtk viewer. -/
+def gtkConfig : MonitorConfig := { toolkit := .leanGtk }
+
+/-- Every operation of Tcl/Tk, each tried once. -/
+def tkOps : App (List String) := do
+  let mut out : List String := []
+  out := out ++ (← attempt "uiInit" (perf .uiInit))
+  out := out ++ (← attempt "tcl" (discard <| perf (.tcl ["set", "x", "1"])))
+  out := out ++ (← attempt "tclScript" (discard <| perf (.tclScript "set x 1")))
+  out := out ++ (← attempt "photoPut" (perf (.photoPut "i" 1 1 ⟨#[0, 0, 0, 0]⟩)))
+  out := out ++ (← attempt "uiSetHandler" (perf (.uiSetHandler fun _ => pure ())))
+  out := out ++ (← attempt "uiMainLoop" (perf .uiMainLoop))
+  out := out ++ (← attempt "uiQuit" (perf .uiQuit))
+  out := out ++ (← attempt "askOpen" (discard <| perf (.askOpen { title := "Open" })))
+  out := out ++ (← attempt "askSave" (discard <| perf (.askSave { title := "Save" })))
+  out := out ++ (← attempt "takeDrop" (discard <| perf .takeDrop))
+  out := out ++ (← attempt "askChoice" (discard <| perf (.askChoice overwriteSpec none)))
+  out := out ++ (← attempt "askUri" (discard <| perf (.askUri "https://example.org/")))
+  return out
+
+/-- Every operation of the lean-gtk viewer's window, each tried once (`window` with one call of each
+platform and those that open a window); `d` stands for the connection when none was opened. -/
+def displayOps (home : String) (d : DisplayId) : App (List String) := do
+  let mut out : List String := []
+  out := out ++ (← attempt "getEnv DISPLAY" (discard <| perf (.getEnv .display)))
+  discard <| perf (.getEnv .home)
+  out := out ++ (← attempt "chooserBegin" (perf (.chooserBegin false home)))
+  out := out ++ (← attempt "chooserEnd" (perf .chooserEnd))
+  out := out ++ (← attempt "connect" (discard <| perf (.displayConnect 0)))
+  out := out ++ (← attempt "read" (discard <| perf (.displayRead d 10)))
+  out := out ++ (← attempt "write" (discard <| perf (.displayWrite d "x".toUTF8 0)))
+  out := out ++ (← attempt "wait" (discard <| perf (.displayWait d false (some 1))))
+  out := out ++ (← attempt "reserve" (discard <| perf (.displayReserve 4)))
+  out := out ++ (← attempt "fill" (perf (.displayFill ⟨0⟩ 0 "x".toUTF8)))
+  out := out ++ (← attempt "attach" (discard <| perf (.displayAttach d ⟨0⟩ "x".toUTF8)))
+  out := out ++ (← attempt "close" (perf (.displayClose d)))
+  out := out ++ (← attempt "macOpen" (perf (.window (.macOpen 1 1 "t"))))
+  out := out ++ (← attempt "macConfigure" (perf (.window (.macConfigure "t" 1 1 2 2))))
+  out := out ++ (← attempt "winOpen" (perf (.window (.winOpen 1 1 "t"))))
+  out := out ++ (← attempt "winDialog" (perf (.window (.winDialog 1 0 "t" "*.pdf" "pdf" 0))))
+  return out
+
+/-- Every operation of task 30.7b, each tried once in an order in which the lean-gtk configuration
+allows it; `folder` has the file `a.pdf`, which the command line names. -/
+def answerOps (folder : String) : App (List String) := do
+  let a := folder ++ "/a.pdf"
+  discard <| perf (.cliGrant a false)
+  let mut out : List String := []
+  let list : App Unit := discard <| perf (.listDir folder)
+  out := out ++ (← attempt "startupAuthority" (discard <| perf (.startupAuthority 0)))
+  discard <| attempt "" (perf (.chooserBegin false folder))
+  out := out ++ (← attempt "listDir" list)
+  out := out ++ (← attempt "opened" (perf (.windowAnswer (.opened a))))
+  discard <| attempt "" (do perf (.chooserBegin true folder); list)
+  out := out ++ (← attempt "saved" (perf (.windowAnswer (.saved (folder ++ "/new.pdf")))))
+  discard <| attempt "" (discard <| perf (.displayConnect 0))
+  out := out ++ (← attempt "dropped" (perf (.windowAnswer (.dropped "/x.pdf"))))
+  out := out ++ (← attempt "overwrite" (perf (.windowAnswer (.overwrite ⟨a, .cli⟩))))
+  out := out ++ (← attempt "link" (perf (.windowAnswer (.link "https://example.org/"))))
+  out := out ++ (← attempt "macTransfer"
+    (discard <| perf (.window (.macTransfer 6 1 0 .empty 1000))))
+  out := out ++ (← attempt "macFiles" (discard <| perf (.window (.macFiles 1 1000))))
+  out := out ++ (← attempt "winChosen" (discard <| perf (.window .winChosen)))
+  out := out ++ (← attempt "winFiles" (discard <| perf (.window (.winFiles 1))))
+  return out
+
+/-- The names of `answerOps`, in order. -/
+def answerNames : List String :=
+  ["startupAuthority", "listDir", "opened", "saved", "dropped", "overwrite", "link", "macTransfer",
+   "macFiles", "winChosen", "winFiles"]
+
+/-- The names of `tkOps`, in order. -/
+def tkNames : List String :=
+  ["uiInit", "tcl", "tclScript", "photoPut", "uiSetHandler", "uiMainLoop", "uiQuit", "askOpen",
+   "askSave", "takeDrop", "askChoice", "askUri"]
+
+/-- The names of `displayOps`, in order. -/
+def displayNames : List String :=
+  ["getEnv DISPLAY", "chooserBegin", "chooserEnd", "connect", "read", "write", "wait", "reserve",
+   "fill", "attach", "close", "macOpen", "macConfigure", "winOpen", "winDialog"]
+
+/-- The connection that the test display opens. -/
+def testDisplay : DisplayId := ⟨7⟩
+
+/-- **The rules within the lean-gtk configuration**: connections, the chooser's first folder, the end
+of the startup phase, and no file through any of it. -/
+def gtkRulesProg (home : String) : App (List String) := do
+  let mut out : List String := []
+  let fonts : App Unit := discard <| perf (.startupFonts { noSubst := true })
+  let start (path : String) : App Unit := perf (.chooserBegin true path)
+  out := out ++ (← attempt "read before connect" (discard <| perf (.displayRead testDisplay 10)))
+  out := out ++ (← attempt "chooser before HOME" (start home))
+  discard <| perf (.getEnv .home)
+  out := out ++ (← attempt "chooser at HOME" (start home))
+  out := out ++ (← attempt "chooser elsewhere" (start "/etc"))
+  out := out ++ (← attempt "chooser below HOME" (start (home ++ "/x")))
+  let g ← perf (.cliGrant "/d/a.pdf" false)
+  out := out ++ (← attempt "chooser at a granted file's folder" (start (parentOf g.path)))
+  out := out ++ (← attempt "fonts before connect" fonts)
+  let d ← perf (.displayConnect 0)
+  out := out ++ (← attempt "fonts after connect" fonts)
+  out := out ++ (← attempt "read" (discard <| perf (.displayRead d 10)))
+  out := out ++ (← attempt "other connection" (discard <| perf (.displayRead ⟨d.id + 1⟩ 10)))
+  out := out ++ (← attempt "other connection's write"
+    (discard <| perf (.displayWrite ⟨d.id + 1⟩ "x".toUTF8 0)))
+  out := out ++ (← attempt "file of the chooser's folder"
+    (discard <| perf (.readFile ⟨home ++ "/a.pdf", .openDialog⟩ 10 .inputBytes)))
+  out := out ++ (← attempt "HOME itself" (discard <| perf (.query .isDir home)))
+  return out
+
+/-- What `gtkRulesProg` must answer. -/
+def gtkRulesExpected : List String :=
+  ["read before connect refused", "chooser before HOME refused", "chooser at HOME ok",
+   "chooser elsewhere refused", "chooser below HOME refused",
+   "chooser at a granted file's folder ok", "fonts before connect ok", "fonts after connect refused",
+   "read ok", "other connection refused", "other connection's write refused",
+   "file of the chooser's folder refused", "HOME itself refused"]
+
+/-- What the native window of the tests answers: panels and drops with files of `folder`, and nothing
+from the calls that only open something. -/
+def testWindow (folder : String) : (c : WindowCall) → Except IO.Error c.Result
+  | .macOpen .. | .macConfigure .. | .winOpen .. | .winDialog .. => .ok ()
+  | .macTransfer _ serial .. => .ok ⟨"r".toUTF8, some (folder ++ "/mac.pdf"), serial == 2⟩
+  | .macFiles serial _ => .ok ⟨"r".toUTF8, if serial == 1 then [folder ++ "/d1.pdf"] else [],
+      if serial == 2 then [folder ++ "/d2.pdf", folder ++ "/c.pdf"] else []⟩
+  | .winChosen => .ok (some ⟨"r".toUTF8, some (folder ++ "/win.pdf"), true⟩)
+  | .winFiles serial =>
+    .ok (if serial == 1 then some ⟨"r".toUTF8, [folder ++ "/d1.pdf", folder ++ "/d2.pdf"], []⟩ else none)
+  | _ => .error (IO.userError "test window: no answer")
+
+/-- The X credentials of the tests. -/
+def testAuthority : Authority := ⟨some "/h/.Xauthority", "MIT-MAGIC-COOKIE-1".toUTF8, "0123".toUTF8⟩
+
+/-- A backend with a display that takes everything, and native windows as `testWindow`. -/
+def displayBackend (buf : IO.Ref IO.FS.Stream.Buffer) (folder : String := "/d") : Run.Backend :=
+  { backend "/d/open.pdf" "/d/save.pdf" buf with
+    uiInit := pure (), photoPut := fun _ _ _ _ => pure (), mainLoop := pure (), quit := pure ()
+    askUri := fun _ _ => pure .cancel
+    displayConnect := fun _ => pure testDisplay
+    displayRead := fun _ _ => pure none
+    displayWrite := fun _ bytes _ => pure bytes.size
+    displayWait := fun _ _ _ => pure ⟨false, false, false, false, false⟩
+    displayClose := fun _ => pure ()
+    displayReserve := fun _ => pure ⟨0⟩
+    displayFill := fun _ _ _ => pure ()
+    displayAttach := fun _ _ packet => pure packet.size
+    startupAuthority := fun _ => pure testAuthority
+    openUri := fun _ => return .ok ()
+    window := fun c => match testWindow folder c with
+      | .ok r => pure r
+      | .error e => throw e }
+
+/-- The model's oracle for `displayBackend`; `env` answers `getEnv`, `list` the listings. -/
+def displayOracle (env : EnvKey → Option String) (folder : String := "/d")
+    (list : String → Option (List DirEntry) := fun _ => none) : Oracle where
+  answer := fun {β} (o : Op β) => match o with
+    | .getEnv k => .ok (env k)
+    | .displayConnect _ => .ok testDisplay
+    | .displayRead .. => .ok none
+    | .displayWrite _ bytes _ => .ok bytes.size
+    | .displayWait .. => .ok ⟨false, false, false, false, false⟩
+    | .displayReserve _ => .ok ⟨0⟩
+    | .displayAttach _ _ packet => .ok packet.size
+    | .displayClose _ | .displayFill .. | .chooserBegin .. | .chooserEnd | .windowAnswer _ => .ok ()
+    | .window c => testWindow folder c
+    | .startupAuthority _ => .ok testAuthority
+    | .listDir p => .ok (list p)
+    | .uiInit | .photoPut .. | .uiMainLoop | .uiQuit => .ok ()
+    | o => (oracle "/d/open.pdf" "/d/save.pdf" "").answer o
+
+/-- The checks of the two toolkits: each configuration refuses the other's operations, the rules of
+the lean-gtk one, and a backend without a display. Run and model compared. -/
+def toolkitChecks : IO Nat := do
+  let buf ← IO.mkRef {}
+  let b := displayBackend buf
+  let some home ← IO.getEnv "HOME" | check "toolkit: HOME is set" false
+  let display ← IO.getEnv "DISPLAY"
+  let o := displayOracle fun
+    | .home => some home
+    | .display => display
+    | _ => none
+  let all (names : List String) (answer : String) := names.map (s!"{·} {answer}")
+  let mut f := 0
+  -- The Tk viewer's, the worker's and the inspector's configurations.
+  for (name, cfg) in [("tk", ({} : MonitorConfig)), ("inspector", { cliOutputs := true })] do
+    f := f + (← compare s!"{name}: display operations" cfg b o (displayOps home testDisplay)
+      (all displayNames "refused"))
+  f := f + (← compare "tk: Tk operations" {} b o tkOps (all tkNames "ok"))
+  -- The lean-gtk viewer's.
+  f := f + (← compare "gtk: display operations" gtkConfig b o (displayOps home testDisplay)
+    (all displayNames "ok"))
+  f := f + (← compare "gtk: Tk operations" gtkConfig b o tkOps (all tkNames "refused"))
+  f := f + (← compare "gtk: rules" { gtkConfig with args := ["/d/a.pdf"] } b o (gtkRulesProg home)
+    gtkRulesExpected)
+  -- What the monitor remembers, without recording.
+  let ctx ← Run.Ctx.new b gtkConfig
+  discard <| ctx.run (do
+    discard <| perf (.getEnv .home)
+    perf (.chooserBegin true home)
+    discard <| perf (.displayConnect 0))
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "gtk: monitor state" (mon.homes == [home] && mon.displays == [testDisplay] &&
+    mon.chooser == some { save := true, folders := [home] } && !mon.startup))
+  f := f + (← check "gtk: no grant and no file" (mon.grants.isEmpty && mon.log.isEmpty))
+  discard <| ctx.run (perf .chooserEnd)
+  f := f + (← check "gtk: chooser closed" ((← ctx.state.get).mon.chooser == none))
+  -- An executable without a display: allowed by the monitor, but there is nothing to call.
+  let ctx ← Run.Ctx.new Run.Backend.default gtkConfig
+  let says (p : App Unit) : App String :=
+    App.tryCatch (do p; pure "ok") fun e => pure (toString e)
+  let r ← ctx.run (do
+    return [← says (discard <| perf (.displayConnect 0)), ← says (perf (.window .macClose))])
+  f := f + (← check s!"default backend has no display {r}"
+    (r == ["a display connection is not available in this executable",
+      "a native window is not available in this executable"] &&
+      (← ctx.state.get).mon.refusals == 0))
+  return f
+
+/-- **`Op.resolve` rings after the promise has its value** (`Backend.ring`, task 30.28), also for a task that is made from it
+as `Worker.ClientApp.Session.submit` does; and a ring that fails changes nothing. -/
+def ringChecks : IO Nat := do
+  let looked ← IO.mkRef (0, 0)
+  let waiting ← IO.mkRef (none : Option (Task Nat))
+  let backend : Run.Backend := { ring := do
+    let some t ← waiting.get | throw (IO.userError "no bell")
+    let there ← IO.hasFinished t
+    looked.modify fun (n, m) => (n + 1, if there then m + 1 else m) }
+  let ctx ← Run.Ctx.new backend gtkConfig
+  let good ← ctx.run do
+    let p ← perf (.newPromise (α := Nat))
+    perf (.resolve p 7)
+    return (← perf (.await (p.resultD 0))) == 7
+  for i in [0:2000] do
+    let p : IO.Promise Nat ← IO.Promise.new
+    waiting.set (some (p.resultD 0))
+    -- Half of them from a thread of their own, as in the viewer.
+    if i % 2 == 0 then ctx.run (perf (.resolve p i))
+    else discard <| IO.wait (← ctx.run (perf (.fork (perf (.resolve p i)) (dedicated := true))))
+  return (← check "ring: a failing one changes nothing" good) +
+    (← check s!"ring: after the value, each time: {← looked.get}" ((← looked.get) == (2000, 2000)))
+
+/-! ## Files and addresses of the lean-gtk viewer (task 30.7b) -/
+
+/-- **The rules for files and addresses in the lean-gtk configuration.** `top/t` has `a.pdf` (named on
+the command line), `c.pdf`, `sub/b.pdf` and the files of `testWindow`. -/
+def gtkFilesProg (top : String) : App (List String) := do
+  let t := top ++ "/t"
+  let a := t ++ "/a.pdf"
+  let b := t ++ "/sub/b.pdf"
+  let c := t ++ "/c.pdf"
+  let mut out : List String := []
+  let list (p : String) : App Unit := discard <| perf (.listDir p)
+  let say (w : WindowAnswer) : App Unit := perf (.windowAnswer w)
+  let read (p : String) (s : Source) : App Unit := discard <| perf (.readFile ⟨p, s⟩ 1000 .inputBytes)
+  let write (p : String) (s : Source) : App Unit :=
+    perf (.writeFileAtomic ⟨p, s⟩ "x".toUTF8 false false)
+  discard <| perf (.cliGrant a false)
+  -- An open chooser.
+  out := out ++ (← attempt "list, no chooser" (list t))
+  out := out ++ (← attempt "opened, no chooser" (say (.opened a)))
+  perf (.chooserBegin false t)
+  out := out ++ (← attempt "opened, not listed yet" (say (.opened c)))
+  out := out ++ (← attempt "list elsewhere" (list "/etc"))
+  out := out ++ (← attempt "list a folder not seen" (list (t ++ "/sub")))
+  out := out ++ (← attempt "list a name that only begins alike" (list (top ++ "/tt")))
+  out := out ++ (← attempt "list" (list t))
+  out := out ++ (← attempt "list a folder seen" (list (t ++ "/sub")))
+  out := out ++ (← attempt "list above" (list top))
+  out := out ++ (← attempt "list what cannot be read" (list (t ++ "/sub/locked")))
+  out := out ++ (← attempt "read, only listed" (read c .openDialog))
+  out := out ++ (← attempt "query, only listed" (discard <| perf (.query .pathExists c)))
+  out := out ++ (← attempt "opened, no such file" (say (.opened (t ++ "/none.pdf"))))
+  out := out ++ (← attempt "opened, a folder" (say (.opened (t ++ "/sub"))))
+  out := out ++ (← attempt "saved in an open chooser" (say (.saved c)))
+  out := out ++ (← attempt "opened" (say (.opened b)))
+  out := out ++ (← attempt "read" (read b .openDialog))
+  out := out ++ (← attempt "write, not confirmed" (write b .confirmed))
+  out := out ++ (← attempt "opened twice" (say (.opened c)))
+  out := out ++ (← attempt "list after the answer" (list t))
+  -- The question about overwriting.
+  out := out ++ (← attempt "overwrite, no grant" (say (.overwrite ⟨c, .openDialog⟩)))
+  out := out ++ (← attempt "overwrite" (say (.overwrite ⟨b, .openDialog⟩)))
+  out := out ++ (← attempt "write, confirmed" (write b .confirmed))
+  -- A save chooser.
+  perf (.chooserBegin true t)
+  out := out ++ (← attempt "saved, not listed yet" (say (.saved (t ++ "/new.pdf"))))
+  list t
+  out := out ++ (← attempt "opened in a save chooser" (say (.opened c)))
+  out := out ++ (← attempt "saved elsewhere" (say (.saved "/etc/new.pdf")))
+  out := out ++ (← attempt "saved in a folder not listed" (say (.saved (t ++ "/sub/new.pdf"))))
+  out := out ++ (← attempt "saved above by dots" (say (.saved (t ++ "/.."))))
+  out := out ++ (← attempt "saved" (say (.saved (t ++ "/new.pdf"))))
+  out := out ++ (← attempt "write the saved file" (write (t ++ "/new.pdf") .saveDialog))
+  perf (.chooserBegin false t)
+  perf .chooserEnd
+  out := out ++ (← attempt "list after the end" (list t))
+  -- The X authority file, the display, a dropped file.
+  out := out ++ (← attempt "dropped, no display" (say (.dropped c)))
+  out := out ++ (← attempt "authority" (discard <| perf (.startupAuthority 0)))
+  discard <| perf (.displayConnect 0)
+  out := out ++ (← attempt "authority after connect" (discard <| perf (.startupAuthority 0)))
+  out := out ++ (← attempt "dropped, no full path" (say (.dropped "c.pdf")))
+  out := out ++ (← attempt "dropped" (say (.dropped c)))
+  out := out ++ (← attempt "read the dropped file" (read c .drop))
+  out := out ++ (← attempt "write the dropped file" (write c .drop))
+  -- Web addresses.
+  out := out ++ (← tryOpen "not confirmed" webUri)
+  out := out ++ (← attempt "link, not an address" (say (.link "file:///etc/passwd")))
+  out := out ++ (← attempt "link" (say (.link webUri)))
+  out := out ++ (← tryOpen "another address" "https://example.org/")
+  out := out ++ (← tryOpen "confirmed" webUri)
+  out := out ++ (← tryOpen "second time" webUri)
+  -- Native panels and drops: only what a poll (6) returned, and only as what it was.
+  discard <| perf (.window (.macTransfer 3 1 0 .empty 1000))
+  out := out ++ (← attempt "macOS, panel shown" (read (t ++ "/mac.pdf") .openDialog))
+  discard <| perf (.window (.macTransfer 6 1 0 .empty 1000))
+  out := out ++ (← attempt "macOS, opened" (read (t ++ "/mac.pdf") .openDialog))
+  out := out ++ (← attempt "macOS, opened and written" (write (t ++ "/mac.pdf") .saveDialog))
+  discard <| perf (.window (.macTransfer 6 2 0 .empty 1000))
+  out := out ++ (← attempt "macOS, saved" (write (t ++ "/mac.pdf") .saveDialog))
+  discard <| perf (.window (.macFiles 9 1000))
+  out := out ++ (← attempt "macOS, files that were not dropped" (read (t ++ "/d1.pdf") .drop))
+  discard <| perf (.window (.macFiles 1 1000))
+  out := out ++ (← attempt "macOS, dropped" (read (t ++ "/d1.pdf") .drop))
+  out := out ++ (← attempt "macOS, dropped and written" (write (t ++ "/d1.pdf") .drop))
+  out := out ++ (← attempt "macOS, not handed to the viewer" (read (t ++ "/d2.pdf") .handed))
+  discard <| perf (.window (.macFiles 2 1000))
+  out := out ++ (← attempt "macOS, handed" (read (t ++ "/d2.pdf") .handed))
+  out := out ++ (← attempt "macOS, handed beside it" (read (t ++ "/c.pdf") .handed))
+  out := out ++ (← attempt "macOS, handed, not dropped" (read (t ++ "/d2.pdf") .drop))
+  out := out ++ (← attempt "macOS, handed and written" (write (t ++ "/d2.pdf") .handed))
+  out := out ++ (← attempt "Windows, before the answer" (write (t ++ "/win.pdf") .saveDialog))
+  discard <| perf (.window .winChosen)
+  out := out ++ (← attempt "Windows, saved" (write (t ++ "/win.pdf") .saveDialog))
+  discard <| perf (.window (.winFiles 9))
+  out := out ++ (← attempt "Windows, no drop" (read (t ++ "/d2.pdf") .drop))
+  discard <| perf (.window (.winFiles 1))
+  out := out ++ (← attempt "Windows, dropped" (read (t ++ "/d2.pdf") .drop))
+  out := out ++ (← attempt "Windows, dropped and written" (write (t ++ "/d2.pdf") .drop))
+  return out
+
+/-- What `gtkFilesProg` must answer. -/
+def gtkFilesExpected : List String :=
+  ["list, no chooser refused", "opened, no chooser refused", "opened, not listed yet refused",
+   "list elsewhere refused", "list a folder not seen refused",
+   "list a name that only begins alike refused", "list ok", "list a folder seen ok", "list above ok",
+   "list what cannot be read refused", "read, only listed refused", "query, only listed refused",
+   "opened, no such file refused", "opened, a folder refused", "saved in an open chooser refused",
+   "opened ok", "read ok", "write, not confirmed refused", "opened twice refused",
+   "list after the answer refused", "overwrite, no grant refused", "overwrite ok",
+   "write, confirmed ok", "saved, not listed yet refused", "opened in a save chooser refused",
+   "saved elsewhere refused", "saved in a folder not listed refused", "saved above by dots refused",
+   "saved ok", "write the saved file ok", "list after the end refused", "dropped, no display refused",
+   "authority ok", "authority after connect refused", "dropped, no full path refused", "dropped ok",
+   "read the dropped file ok", "write the dropped file refused", "not confirmed refused",
+   "link, not an address refused", "link ok", "another address refused", "confirmed opened",
+   "second time refused", "macOS, panel shown refused", "macOS, opened ok",
+   "macOS, opened and written refused", "macOS, saved ok", "macOS, files that were not dropped refused",
+   "macOS, dropped ok", "macOS, dropped and written refused", "macOS, not handed to the viewer refused",
+   "macOS, handed ok", "macOS, handed beside it ok", "macOS, handed, not dropped refused",
+   "macOS, handed and written refused", "Windows, before the answer refused",
+   "Windows, saved ok", "Windows, no drop refused", "Windows, dropped ok",
+   "Windows, dropped and written refused"]
+
+/-- The same on this system. The answer `.dropped` belongs to the X11 display, where a full path begins with `/`:
+on Windows, whose own drops come by `winFiles`, the path `C:/…` is refused. -/
+def gtkFilesHere : List String :=
+  if System.Platform.isWindows then gtkFilesExpected.map fun s =>
+    if s == "dropped ok" then "dropped refused"
+    else if s == "read the dropped file ok" then "read the dropped file refused" else s
+  else gtkFilesExpected
+
+/-- The checks of task 30.7b: run and model compared under the three configurations, the file log, and
+the interpreter's own listing. -/
+def gtkFilesChecks (dir : System.FilePath) : IO Nat := do
+  let top := (dir / "gtk").toString
+  let t := top ++ "/t"
+  IO.FS.createDirAll (t ++ "/sub")
+  IO.FS.createDirAll (top ++ "/tt")
+  for name in ["a.pdf", "c.pdf", "sub/b.pdf", "mac.pdf", "d1.pdf", "d2.pdf"] do
+    IO.FS.writeBinFile (t ++ "/" ++ name) (docBytes ())
+  let mut f := 0
+  -- The listing itself: names without the folder, folders marked, a missing folder.
+  let some shown ← Run.listFolder t | check "listing: the folder can be read" false
+  let sorted := (shown.map fun e => (e.name, e.isDir)).mergeSort fun a b => a.1 ≤ b.1
+  f := f + (← check s!"listing {sorted}" (sorted ==
+    [("a.pdf", false), ("c.pdf", false), ("d1.pdf", false), ("d2.pdf", false), ("mac.pdf", false),
+     ("sub", true)]))
+  f := f + (← check "listing: no such folder" ((← Run.listFolder (t ++ "/none")) == none))
+  f := f + (← check "listing: a file" ((← Run.listFolder (t ++ "/a.pdf")) == none))
+  let buf ← IO.mkRef {}
+  let b := displayBackend buf t
+  let cfg : MonitorConfig := { gtkConfig with args := [t ++ "/a.pdf"] }
+  -- The files that the first run writes are there for both sides of the second one.
+  let look : IO (List (String × Option (List DirEntry))) :=
+    [top, t, t ++ "/sub"].mapM fun p => return (p, ← Run.listFolder p)
+  let model (known : List (String × Option (List DirEntry))) : Oracle :=
+    displayOracle (fun _ => none) t fun p => (known.lookup p).join
+  let all (answer : String) := answerNames.map (s!"{·} {answer}")
+  for (name, c) in [("tk", { args := cfg.args }), ("inspector", { args := cfg.args, cliOutputs := true })] do
+    f := f + (← compare s!"{name}: files and addresses" c b (model (← look)) (answerOps t) (all "refused"))
+  f := f + (← compare "gtk: files and addresses" cfg b (model (← look)) (answerOps t) (all "ok"))
+  IO.FS.writeBinFile (t ++ "/new.pdf") "x".toUTF8
+  IO.FS.writeBinFile (t ++ "/win.pdf") "x".toUTF8
+  f := f + (← compare "gtk: file rules" cfg b (model (← look)) (gtkFilesProg top) gtkFilesHere)
+  -- What the log says of a listing and of the start-up read, and that a file is granted once.
+  let ctx ← Run.Ctx.new b cfg
+  discard <| ctx.run (do
+    discard <| perf (.startupAuthority 0)
+    discard <| perf (.cliGrant (t ++ "/a.pdf") false)
+    perf (.chooserBegin false t)
+    discard <| perf (.listDir t)
+    perf (.windowAnswer (.opened (t ++ "/c.pdf"))))
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "gtk: the log has the listing and the authority file"
+    (mon.log == [⟨.authority, "/h/.Xauthority"⟩, ⟨.list, t⟩]))
+  f := f + (← check "gtk: the grants, and the chooser is closed"
+    (mon.grants == [⟨t ++ "/a.pdf", .cli⟩, ⟨t ++ "/c.pdf", .openDialog⟩] && mon.chooser == none))
+  -- What macOS hands to the viewer: a grant for each file of the event, and no other.
+  let ctx ← Run.Ctx.new b cfg
+  discard <| ctx.run (do
+    discard <| perf (.window (.macFiles 1 1000))
+    discard <| perf (.window (.macFiles 2 1000))
+    discard <| perf (.window (.macFiles 9 1000)))
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "gtk: the grants of files handed to the viewer" (mon.log.isEmpty && mon.grants ==
+    [⟨t ++ "/d1.pdf", .drop⟩, ⟨t ++ "/d2.pdf", .handed⟩, ⟨t ++ "/c.pdf", .handed⟩]))
+  -- An executable without a display has no X authority file either.
+  let ctx ← Run.Ctx.new Run.Backend.default gtkConfig
+  let r ← ctx.run (App.tryCatch (do discard <| perf (.startupAuthority 0); pure "ok")
+    fun e => pure (toString e))
+  f := f + (← check s!"default backend has no authority {r}"
+    (r == "an X authority file is not available in this executable"))
+  return f
+
+/-- A state in which every answer below is on offer, for the toolkit `t`. -/
+def offering (t : Toolkit) : Monitor :=
+  { Monitor.init { toolkit := t } with
+    grants := [⟨"/d/a.pdf", .cli⟩], displays := [testDisplay]
+    chooser := some { save := false, folders := ["/d"], listed := ["/d"], files := ["/d/b.pdf"] } }
+
+/-- The verdicts on the operations of task 30.7b in the state `s`. -/
+def verdicts (s : Monitor) : List Decision :=
+  [Policy.check s (.startupAuthority 0), Policy.check s (.listDir "/d")] ++
+  [.opened "/d/b.pdf", .dropped "/d/c.pdf", .overwrite ⟨"/d/a.pdf", .cli⟩,
+    .link "https://example.org/"].map (Policy.check s <| .windowAnswer ·) ++
+  [Policy.check s (.window (.macTransfer 6 1 0 .empty 9)), Policy.check s (.window .winChosen),
+   Policy.check s (.window (.winFiles 1)), Policy.check s (.window (.macFiles 1 9))]
+
+-- The shape of the pointer is a call of the window like the others, and gives no grant.
+#guard Policy.check (Monitor.init {}) (.window (.winPointer 2)) == .refuse Policy.wrongToolkit &&
+  (WindowCall.winPointer 2).mints () == []
+
+-- So is the room on the screen.
+#guard Policy.check (Monitor.init {}) (.window .winRoom) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init gtkConfig) (.window .winRoom) == .allow && WindowCall.winRoom.mints (1 : UInt64) == []
+
+-- So is the date (task 30.47): an operation that the monitor always sees, for the lean-gtk viewer alone, and no clock.
+#guard Policy.check (Monitor.init {}) .currentDate == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init gtkConfig) .currentDate == .allow && !Op.passive .currentDate && Op.cap .currentDate == .date
+
+-- The Tk configuration refuses them by the toolkit, even where everything else would allow them.
+#guard verdicts (offering .leanGtk) == List.replicate 10 .allow &&
+  verdicts (offering .tk) == List.replicate 10 (.refuse Policy.wrongToolkit)
+
+-- The gate on its own: the words of the refusal come from the toolkit, whatever the state.
+#guard Policy.check (Monitor.init {}) (.displayConnect 0) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init {}) (.getEnv .display) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init {}) (.window .macNow) == .refuse Policy.wrongToolkit &&
+  Policy.check { Monitor.init {} with displays := [testDisplay] } (.displayRead testDisplay 1) ==
+    .refuse Policy.wrongToolkit
+#guard Policy.check (Monitor.init gtkConfig) (.displayConnect 0) == .allow &&
+  Policy.check (Monitor.init gtkConfig) (.getEnv .display) == .allow &&
+  Policy.check (Monitor.init gtkConfig) (.tcl ["set", "x", "1"]) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init gtkConfig) .uiInit == .refuse Policy.wrongToolkit
+
+/-- An example for `App.reach_allOps` with tasks: the clock, and tasks that only read the clock. -/
+def ClockTasks : OpPred := fun _ o => match o with
+  | .monoNanos => True
+  | .fork p _ => p.AllOps fun _ o => match o with
+    | .monoNanos => True
+    | _ => False
+  | _ => False
+
+/-- `ClockTasks` is closed although it admits `fork`. -/
+theorem clockTasks_closed : ClockTasks.Closed := by
+  intro β o h
+  cases o <;> simp_all [ClockTasks, Op.spawned, Op.handlers, Thread.AllOps, Stack.AllOps]
+  refine App.AllOps.mono (fun γ o ho => ?_) _ h
+  cases o <;> simp_all [ClockTasks]
+
+/-- Every event of a program that starts such a task, the task's own included, is one of them. -/
+example (mc : MonitorConfig) (c : Effect.Config)
+    (hr : App.Reach mc (App.op (.fork (App.op .monoNanos) true)) c) :
+    ∀ e ∈ c.trace, e.OpSat ClockTasks :=
+  (App.reach_allOps clockTasks_closed (by simp [App.AllOps, ClockTasks]) hr).2.2
+
+/-- **What a system does in its own way** (`Backend.realPath`, `replace`, `home`; task 30.17b): the operations ask the
+backend. When the finished file cannot take its place, the old one stays whole and the temporary one goes. -/
+def systemChecks (dir : System.FilePath) : IO Nat := do
+  let dir := dir / "system"
+  IO.FS.createDirAll dir
+  let (file, link) := ((dir / "held.pdf").toString, (dir / "other-name.pdf").toString)
+  IO.FS.writeFile file "old"
+  IO.FS.writeFile link "link"
+  let asked ← IO.mkRef #[]
+  let backend : Run.Backend := { Run.Backend.default with
+    realPath := fun p => if p == link then pure file else throw (.userError "the system does not say")
+    replace := fun tmp target => do
+      asked.modify (·.push (target.toString, ← IO.FS.readFile tmp))
+      throw (.userError "it is open in another program")
+    home := pure (some "C:/Users/Ann")
+    askChoice := fun spec => pure spec.grantKey }
+  let ctx ← Run.Ctx.new backend { args := [file, link] }
+  let write (path : String) : App (List String) := do
+    let g ← perf (.cliGrant path false)
+    discard <| perf (.askChoice overwriteSpec (some g))
+    attempt "write" (perf (.writeFileAtomic ⟨g.path, .confirmed⟩ "new".toUTF8 true true))
+  let (writes, names, home) ← ctx.run do
+    let writes ← [link, file].mapM write
+    let names ← [link, file].mapM fun p => attempt "name" (discard <| perf (.query .realPath p))
+    return (writes, names, ← perf (.getEnv .home))
+  let mut f := 0
+  f := f + (← check s!"system: the home folder {home}" (home == some "C:/Users/Ann"))
+  f := f + (← check s!"system: the names {names}" (names == [["name ok"], ["name refused"]]))
+  f := f + (← check s!"system: the writes {writes}, {← asked.get}"
+    (writes.all (· == ["write refused"]) && (← asked.get) == #[(file, "new"), (file, "new")]))
+  f := f + (← check "system: the old bytes" ((← IO.FS.readFile file) == "old" && (← IO.FS.readFile link) == "link"))
+  f := f + (← check "system: no temporary file" ((← dir.readDir).size == 2))
+  return f
+
 /-- The suite. -/
 def run : IO Nat := do
   let dir ← IO.FS.createTempDir
   try
     return (← viewerChecks dir) + (← inspectorChecks dir) + (← runChecks) +
-      (← filesTouchedChecks dir) + (← dropChecks dir) + (← uriChecks)
+      (← filesTouchedChecks dir) + (← dropChecks dir) + (← uriChecks) +
+      (← toolkitChecks) + (← ringChecks) + (← gtkFilesChecks dir) + (← systemChecks dir)
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 

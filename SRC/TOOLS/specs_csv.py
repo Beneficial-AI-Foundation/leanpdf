@@ -112,7 +112,7 @@ def parse_file(path, shown):
 
 
 def generate(root, required):
-    """Return the CSV text for the tree under `root` (a SRC-like directory)."""
+    """Return the CSV text for the specs under `root` (a SRC-like directory)."""
     base = root / TREE
     shown_base = root.parent
     if not base.is_dir():
@@ -125,7 +125,7 @@ def generate(root, required):
     out = io.StringIO()
     w = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n")
     w.writerow(HEADER)
-    seen = {}
+    seen = {}  # name -> where it was first
     for cat in order:
         rows = []
         for f in sorted((base / cat).glob("*.lean")):

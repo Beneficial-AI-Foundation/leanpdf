@@ -709,6 +709,32 @@ checked; `6aa3399` is the old branch's tip, and paths are shortened as there):
   platform, and `specs.csv` is regenerated; (9) account — the port tool's report shows every hunk of
   `6aa3399` as taken, resolved, superseded or dropped, each of the last two with its reason.
 
+### Phase 30 — A second viewer on lean-gtk, beside the ones we have
+
+(Planned 2026-12-23 at the human's request; Decision D30 of the ledger holds the design, and
+[gtk-shell-design.md](gtk-shell-design.md) the details.)
+
+- **What it adds**: `viewer-gtk`, an additional viewer for Linux, macOS and Windows whose window is drawn
+  by lean-gtk, a GUI toolkit in Lean 4. It is a preview. The Tk viewer and the macOS app stay as they are and
+  keep being released; whether the new one replaces them is a decision for a later phase, with the
+  [account of differences](viewer-gtk-differences.md) as its input.
+- **Why**: Phase 17 proved policies for the operations of any program, but Tcl/Tk is a trusted interpreter
+  inside the viewer's process, and the macOS app has no reference monitor. In the new viewer every operation of the window
+  goes through the monitor on all three systems, and there is no Tcl or Swift. For the existing builds both
+  remarks stay true.
+- **The statements**: `display_ops_local`, `viewer_effects_monitored`, `privileged_after_gesture`,
+  `chooser_grant_is_selection`, `panel_scene_eq_log` and `viewer_file_requests_allowed`, all about the new viewer
+  only. What each covers per system, and what stays trusted: [safety.md](safety.md) §2.6 and §4.
+- **The dependency**: lean-gtk is pinned by commit. The core and the released programs import none of it.
+- **Not in it**: any change to the existing viewers, a sandbox for the GUI process, native Wayland, a store release of
+  the new viewer.
+- **§8 stays as it is**: the open question "GUI toolkit for the shell", and the ledger's Decision 8.1 (Tcl/Tk 9) for the Tk viewer.
+  A second shell now exists beside it.
+- **M30**, in short; the ledger has the full text: the new viewer builds and runs on the three systems and nothing else
+  changed; its statements are proved with the standard axioms; the guards scan it; every feature it is said to have passes a
+  test, and every other one is listed; it keeps the speed limits, measured beside the existing viewers; its bundles are built
+  for a release; the documents give each claim per build. Not ticked yet (ledger Phase 30).
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.

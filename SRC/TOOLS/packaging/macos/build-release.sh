@@ -4,7 +4,7 @@
 #
 #   SRC/TOOLS/packaging/macos/build-release.sh DEPS_DIR OUT_DIR
 #
-# DEPS_DIR  holds jpeg2000-lean-<rev>.tar.gz and lean-jbig2-<rev>.tar.gz at their manifest pins.
+# DEPS_DIR  holds jpeg2000-lean-<rev>.tar.gz, lean-jbig2-<rev>.tar.gz and lean-gtk-<rev>.tar.gz at their manifest pins.
 #           Lake uses them through .lake/package-overrides.json without cloning.
 # OUT_DIR   receives LeanPDF-macos-arm64.zip
 #
@@ -37,10 +37,10 @@ unset CFLAGS CPPFLAGS LDFLAGS CC CXX SDKROOT
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cd "$root"
 
-# 0. Use both pinned Lake sources offline, as in the Linux release.
+# 0. Use the three pinned Lake sources offline, as in the Linux release.
 unpack_lake_source() {
   local package=$1 repo=$2 rev archive
-  rev=$(/usr/bin/python3 -I -c 'import json,sys; print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"] == sys.argv[1]), end="")' "$package")
+  rev=$(/usr/bin/python3 -I -c 'import json,sys; print(next(p["rev"] for p in json.load(open("lake-manifest.json", encoding="utf-8"))["packages"] if p["name"].strip("\u00ab\u00bb") == sys.argv[1]), end="")' "$package")
   archive="$deps/$repo-$rev.tar.gz"
   [ -f "$archive" ] || fail "no pinned $repo $rev in $deps"
   mkdir -p ".lake/$package"
@@ -49,12 +49,14 @@ unpack_lake_source() {
 }
 unpack_lake_source jpeg2000 jpeg2000-lean
 unpack_lake_source jbig2 lean-jbig2
+unpack_lake_source lean-gtk lean-gtk
 [ -f ".lake/jbig2/LICENSE" ] || fail "the jbig2 archive has no LICENSE"
 /usr/bin/python3 -I - "$root/.lake" > .lake/package-overrides.json <<'PY'
 import json, sys
-packages = [{"type": "path", "name": name, "dir": sys.argv[1] + "/" + name,
+# Lake looks the package up by its name with the guillemets; escapes, so that no code page matters.
+packages = [{"type": "path", "name": name, "dir": sys.argv[1] + "/" + name.strip("\u00ab\u00bb"),
              "inherited": False, "scope": "", "configFile": "lakefile.lean",
-             "manifestFile": "lake-manifest.json"} for name in ("jpeg2000", "jbig2")]
+             "manifestFile": "lake-manifest.json"} for name in ("jpeg2000", "jbig2", "\u00ablean-gtk\u00bb")]
 json.dump({"version": "1.3.0", "packages": packages}, sys.stdout)
 PY
 
@@ -77,6 +79,8 @@ app="$work/LeanPdf.app"
 cp -R SRC/NATIVE/macos/build/LeanPdf.app "$app"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 cp .lake/jbig2/LICENSE "$app/Contents/Resources/LICENSE-jbig2.txt"
+/usr/bin/python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$lean" --core .lake/jpeg2000 .lake/jbig2 \
+  "$app/Contents/Resources/licences"
 codesign --force --options runtime --sign - "$app/Contents/Helpers/worker"
 codesign --force --options runtime --sign - "$app"
 codesign --verify --deep --strict "$app"
@@ -101,4 +105,7 @@ LEANPDF_PROBE_TOKEN="probe-$$" "$work/worker-probe" --parent "$root/SRC/TEST/gol
 
 # 5. Pack deterministically.
 /usr/bin/python3 -I SRC/TOOLS/packaging/pack_zip.py "$app" "$out/LeanPDF-macos-arm64.zip"
+# Reported only: a missing text must not stop a release at VeriLib.
+/usr/bin/python3 -I SRC/TOOLS/packaging/gtk_bundle.py check-texts "$out/LeanPDF-macos-arm64.zip" \
+  || echo "WARNING: licence texts, see above" >&2
 shasum -a 256 "$out/LeanPDF-macos-arm64.zip"

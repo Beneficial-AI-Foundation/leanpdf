@@ -1,13 +1,21 @@
 import MODELS.XrefTerm
 import MODELS.Doc
 import MODELS.Unambiguous
+import MODELS.Systems
+import MODELS.UserAnswers
+import SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants
+import SPECS_FOR_HUMANS.«Privacy & Security».FileRequests
+import SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel
+import SPECS_FOR_HUMANS.«Privacy & Security».LocalDisplay
 import SPECS_FOR_HUMANS.«Privacy & Security».MaliciousOrDamagedFiles
 import SPECS_FOR_HUMANS.«Privacy & Security».NoNetworkCameraOrMicrophone
 import SPECS_FOR_HUMANS.«Privacy & Security».OneEntryPerObject
 import SPECS_FOR_HUMANS.«Privacy & Security».OpeningLinks
+import SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions
 import SPECS_FOR_HUMANS.«Privacy & Security».RenderingWorker
 import SPECS_FOR_HUMANS.«Privacy & Security».RepairSwitchedOff
 import SPECS_FOR_HUMANS.«Privacy & Security».ShownLinkAddresses
+import SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects
 import SPECS_FOR_HUMANS.«Privacy & Security».WhichFilesTheAppTouches
 import SPECS_FOR_HUMANS.«Privacy & Security».WindowToolkitCommands
 import MODELS.Lex

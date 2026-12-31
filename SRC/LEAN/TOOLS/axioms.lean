@@ -24,6 +24,7 @@ import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.App.Links
 import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.Ffi.Sidebar
+import LeanPdf.Shell.FfiView
 import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.Views.Pages
 import LeanPdf.Shell.Views.Raster
@@ -2051,11 +2052,13 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.Effect.cliGrant_named
 #print axioms LeanPdf.Shell.Effect.mem_envOutputs
 #print axioms LeanPdf.Shell.Effect.fs_ops_covered
+#print axioms LeanPdf.Shell.Effect.chooser_from_trace
 #print axioms LeanPdf.Shell.App.Links.openable_web
 #print axioms LeanPdf.Shell.Effect.confirmedUri_eq
 #print axioms LeanPdf.Shell.Effect.uris_count
 #print axioms LeanPdf.Shell.Effect.openUri_confirmed
 #print axioms LeanPdf.Shell.Effect.web_address_confirmed
+#print axioms LeanPdf.Shell.Effect.web_address_confirmed_tk
 #print axioms LeanPdf.Shell.Effect.browser_ops_covered
 #print axioms LeanPdf.Shell.Effect.tclStream_safe
 #print axioms LeanPdf.Shell.Effect.tcl_words_checked
@@ -2070,6 +2073,13 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.Effect.simulate_reach
 #print axioms LeanPdf.Shell.Effect.App.reach_allOps
 #print axioms LeanPdf.Shell.Effect.App.reach_caps
+#print axioms LeanPdf.Shell.Effect.App.AllOps.mono
+#print axioms LeanPdf.Shell.Effect.Policy.check_allow
+#print axioms LeanPdf.Shell.Effect.other_toolkit_never_issued
+#print axioms LeanPdf.Shell.Effect.tk_no_display_op
+#print axioms LeanPdf.Shell.Effect.foldl_displays
+#print axioms LeanPdf.Shell.Effect.display_ops_local
+#print axioms LeanPdf.Shell.Effect.Live.rule_eq
 #print axioms LeanPdf.Shell.Worker.Serve.serveLoop_allOps
 #print axioms LeanPdf.Shell.Worker.Serve.worker_ops_stdio_only
 #print axioms LeanPdf.Shell.Worker.Startup.worker_program_ops
@@ -2368,3 +2378,22 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.App.Sidebar.LayerFlags.checked_eq
 #print axioms LeanPdf.Shell.App.Sidebar.LayerFlags.locked_eq
 #print axioms LeanPdf.Shell.Ffi.SidebarApi.numsA_getD
+
+-- Tasks 30.19, 30.20: the primary specs about the lean-gtk viewer are proved. A new one gets two lines.
+example : LeanPdfSpec.viewer_effects_monitored := LeanPdf.Proofs.viewer_effects_monitored
+example : LeanPdfSpec.privileged_after_gesture := LeanPdf.Proofs.privileged_after_gesture
+example : LeanPdfSpec.chooser_grant_is_selection := LeanPdf.Proofs.chooser_grant_is_selection
+example : LeanPdfSpec.panel_scene_eq_log := LeanPdf.Proofs.panel_scene_eq_log
+example : LeanPdfSpec.viewer_file_requests_allowed := LeanPdf.Proofs.viewer_file_requests_allowed
+#print axioms LeanPdf.Proofs.viewer_effects_monitored
+#print axioms LeanPdf.Proofs.privileged_after_gesture
+#print axioms LeanPdf.Proofs.chooser_grant_is_selection
+#print axioms LeanPdf.Proofs.field_text_states_nothing
+#print axioms LeanPdf.Proofs.panel_scene_eq_log
+#print axioms LeanPdf.Proofs.viewer_file_requests_allowed
+
+-- The lag on a Mac (30.c11): the search for the nearest character and the reader of the wire format in machine
+-- numbers equal the exact definitions (`@[csimp]`).
+#print axioms LeanPdf.Shell.App.Select.nearest_eq_nearestFast
+#print axioms LeanPdf.Shell.App.Select.matchAt_eq_matchAtFast
+#print axioms LeanPdf.Shell.FfiView.getI64_eq_getI64Fast

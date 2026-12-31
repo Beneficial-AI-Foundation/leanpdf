@@ -171,3 +171,68 @@ place, if somebody planted one, but runs nothing from it.
 4. As a user without administrator rights: make a zip archive that holds `tk_library\tk.tcl` with the line
    `close [open {C:/Users/Public/planted.txt} w]; error planted`, put it at `C:\spb\tcltk\lib\tcl9tk90.dll`, start the viewer of the release zip as another user, and check that
    `C:\Users\Public\planted.txt` does not appear. Remove `C:\spb` afterwards.
+
+## Phase 30: the lean-gtk viewer (rows 30.17b, 30.17c, 30.49)
+
+The development machine has no Windows. There the program for Windows ran with a stand-in for Win32
+(`SRC/NATIVE/windows/gtk/fake.sh`), and `file_win.c` was compiled and linked against the headers and libraries of
+MinGW, not run. The CI job `windows-gtk` runs the rest:
+
+| Step of the job | What it shows on Windows |
+|---|---|
+| "the shipped program, seen from outside, and closed" (`window.py`) | the window with a file named by a full path with `\`; a second file dropped on it with a real `WM_DROPFILES` is shown (`dropped.png`) |
+| the same step | the program has no console window, and none opens for the worker; the usage text and "no document worker" come through a pipe with the exit codes 2, 0 (`--help`) and 1, in a message box at a start without a console (`message-2.png`, `message-1.png`), and on the console of the program that started it |
+| the smoke program (`viewer-gtk-win-smoke.exe`) | the pointer gets the I-beam over text and the arrow beside it; a move to a display with twice the scale and back gives new pictures. The move is played to the program, not made by Windows |
+| the step with `window.py` | the window lies in the part of the screen that the task bar leaves, and its content has the size that fits (30.49) |
+| "real keys zoom" (`window.py --keys`, 30.49) | real keys by `SendInput`: Ctrl with `+`, `-` and `0` on a US, a German and a French keyboard and on the number pad, with NumLock on and off; the zoom is read from the title of the test program (`keys.log`: what the window's code told of each key). Ctrl and `-` of the French keyboard is written down and not judged |
+| "the dialogs of Windows save a file and open one" (`window.py --dialogs`) | the program's Ctrl+Shift+S and Ctrl+O bring the real dialogs (`dialog-1.png`, `dialog-2.png`), the script answers them, the file is saved under the new name as an update, the other one is opened |
+| "Scripted sessions without a window": `gui.save.reopen/disk` | a save keeps an access list that differs from the folder's |
+| `gui.save.targets/disk` | a read-only file, a folder that is closed to the user, a file changed meanwhile |
+| `gui.save.targets/held` | another program has the file open: its full name is known, nothing is changed, the user is told, and later it is saved |
+| `gui.save.stall/disk`, `gui.open.stall`, `gui.work.*` | a worker that is ended, stands still or refuses |
+
+### For a person with a Windows PC, `viewer-gtk-win.exe`
+
+What no machine of ours shows. Each point says what has to happen; note what does not. W10 needs a PC with an ARM processor.
+
+**W0. Speed**, the point that matters most: GitHub's slower machines miss the limits and its faster ones meet them. Build the test program and fetch the corpus as the job
+`windows` of `.github/workflows/viewer-timing.yml` does, close other programs, then run its two `gui-times.py` lines (`--pages`; `--scroll --runs 5`). Wanted: p95 of a frame
+≤ 16.7 ms at 1920 × 1080 and 100 %, p95 of a page asked for ≤ 500 ms. Write down the processor and the graphics card.
+
+* **W1. Scale.** At 100 % and at 150 % (Settings > Display): text and pages are sharp, the bars keep their proportions, and the
+  window fits on the display at the start, with its lower edge above the task bar. Also with the task bar at another side, and
+  with a second display of another scale on which the program is started: the size is chosen for the main display.
+* **W2. Two displays** with different scales: drag the window over and back. The pages are sharp again after a moment, the
+  same place stays in view, and the window does not grow or shrink by itself. Also with the lid closed and opened.
+* **W3. Wheel and trackpad.** Both scroll; Ctrl with the wheel and a pinch zoom about the pointer; two fingers sideways move a
+  page that is wider than the window.
+* **W4. Ctrl with `+`, `-` and `0`**, also on the number pad, on the keyboard that you have, and from the search field. On a
+  French keyboard `-` beside the letters is expected not to work. Try a layout that CI does not have (Swiss, Spanish).
+* **W5. Clipboard.** Copy a text with `é` from a document into Notepad; paste `é` and an emoji from Notepad into the search field.
+* **W6. Input methods.** Japanese or Chinese into the search field and into a note: the candidates stand at the caret. Dead keys
+  (`´` then `e`), and Windows+`.` for an emoji.
+* **W7. Narrator** (Ctrl+Windows+Enter): the menus, the toolbar and the question at closing are read, Tab goes round, and
+  Narrator+Enter presses the button.
+* **W8. Closing** without marks: at once. With marks that are not saved: the question comes, for the cross, Alt+F4 and the
+  taskbar. Cancel keeps the window and the marks.
+* **W9. The start from Explorer**: double-click on the program, and a PDF dropped on its icon. No black window opens, not even for
+  a moment, also when a document is opened. A copy without `worker.exe` shows a message box. In a command prompt
+  `viewer-gtk-win.exe --help` prints the text there; press Enter for a new prompt.
+* **W10. x64 on ARM.** The program shows the warning at each start and the note in the status line.
+
+And the files:
+
+1. Drop one file and then three from Explorer; drop a file from a network share: nothing happens and nothing is said.
+2. Open a file, open it in Word or a PDF program too, mark text and save: the message says that it is open elsewhere.
+3. File > Open on a file of a share (`\\server\share`): the chooser in the window opens. Save As on a share that was
+   opened from the command line.
+4. Save over a file in a folder that OneDrive synchronises, and over one on a USB stick (FAT, no access lists).
+5. Click a link to the web, confirm: the browser opens. With no browser for the scheme the status line says so.
+6. Save a file that was downloaded: its mark of the web (`Get-Item -Stream Zone.Identifier`) is gone afterwards.
+7. Answer Yes in the dialog of Windows when it asks to replace a file: the viewer asks once more.
+8. Dark mode (Settings, Personalisation, Colours, "Choose your mode"). Start in the dark: only the first frame has light
+   bars; write down if that flash is seen. Change the mode with a text in the find bar, a menu and a question open: bars,
+   panels, fields, the colour around the pages and the title bar follow; the pages stay white; text and place stay.
+9. A contrast theme (Settings, Accessibility, Contrast themes), a dark one and "Desert", which is light: our bars become
+   dark and light, in our own colours. The title bar may stay as in the ordinary mode. Everything can be read.
+10. Text size 150 % (Settings, Accessibility): the texts of the window keep their size, and none is cut off.

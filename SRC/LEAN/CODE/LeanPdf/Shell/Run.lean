@@ -21,7 +21,7 @@ with the check, `Monitor.after (.ret o r)` when the primitive returns — so the
 file log is the model's (`filesTouched_eq_fsOps`). It is held as an `Effect.Live` (task
 29.23a), which adds and looks up without walking the history; `Live.check_eq` and
 `Live.mon_after` prove it equal to `Policy.check` and `Monitor.after` on the model state
-`Live.mon`. Passive operations (`Op.passive`: refs, tasks, clock, stdio, worker IPC, photos)
+`Live.mon`. Passive operations (`Op.passive`: refs, tasks, clock, stdio, worker IPC)
 skip the monitor unless the run records its trace (`passive_transparent` shows the skip changes
 nothing).
 
@@ -30,7 +30,7 @@ model's), so loops of any length run in constant native stack; it is a `partial 
 code may be.
 
 Toolkit and worker primitives that exist only in one executable (the Tk shim's externs, the
-worker's sandbox externs) come in through `Backend`, which each executable's `main` fills in
+lean-gtk viewer's display connection and window calls, the worker's sandbox externs) come in through `Backend`, which each executable's `main` fills in
 (in a module named `LeanPdf.Shell.Run.*`); `Backend.default` raises for them.
 -/
 
@@ -93,6 +93,14 @@ structure Backend where
   /-- Copy the permissions of the first path onto the second (a temporary file) before an
   atomic write with `keepMode`. -/
   copyMode : String → System.FilePath → IO Unit := fun _ _ => pure ()
+  /-- The full name of a file that is there, without links: two names of one file have the same. It may throw when the system
+  cannot say it. -/
+  realPath : String → IO String := fun p => return (← IO.FS.realPath p).toString
+  /-- Renames the finished temporary file over the target of an atomic write, in one step: after an error the target is as
+  it was. -/
+  replace : System.FilePath → System.FilePath → IO Unit := IO.FS.rename
+  /-- The home folder (`EnvKey.home`). -/
+  home : IO (Option String) := IO.getEnv EnvKey.home.name
   /-- Our worker executable (`worker`, `worker.exe` on Windows, next to this executable;
   `Worker.workerFileName`). -/
   workerExe : IO System.FilePath := do return (← IO.appDir) / Worker.workerFileName
@@ -106,6 +114,40 @@ structure Backend where
   confine : IO String := throw (unavailable "the worker sandbox")
   /-- `Sandbox.armCpu`. -/
   armCpu : IO Unit := throw (unavailable "the worker sandbox")
+  /-- `Op.startupAuthority`: the X credentials for the local display `n`. The result must name the file
+  whenever its contents were read, because the files-touched log takes it from there. -/
+  startupAuthority : Nat → IO Authority := fun _ => throw (unavailable "an X authority file")
+  /-- Connect to the local display server number `n` (`Op.displayConnect`). It must never connect to
+  another machine. -/
+  displayConnect : Nat → IO DisplayId := fun _ => throw (unavailable "a display connection")
+  /-- `Op.displayRead`. -/
+  displayRead : DisplayId → Nat → IO (Option ByteArray) := fun _ _ =>
+    throw (unavailable "a display connection")
+  /-- `Op.displayWrite`: the bytes from the offset on; how many were taken. -/
+  displayWrite : DisplayId → ByteArray → Nat → IO Nat := fun _ _ _ =>
+    throw (unavailable "a display connection")
+  /-- `Op.displayWait`. -/
+  displayWait : DisplayId → Bool → Option Nat → IO DisplayReady := fun _ _ _ =>
+    throw (unavailable "a display connection")
+  /-- `Op.currentDate`: seconds since 1970-01-01 00:00 UTC (`Run/Date.lean` in the lean-gtk viewer). -/
+  currentDate : IO Int := throw (unavailable "the date")
+  /-- After every `Op.resolve`: ends the present or the next wait of the program's own window. It is called from any
+  thread, also without a window, and must not block. By default there is nothing to wake. -/
+  ring : IO Unit := pure ()
+  /-- `Op.displayClose`. -/
+  displayClose : DisplayId → IO Unit := fun _ => throw (unavailable "a display connection")
+  /-- `Op.displayReserve`. -/
+  displayReserve : Nat → IO ShmId := fun _ => throw (unavailable "memory shared with a display")
+  /-- `Op.displayFill`. -/
+  displayFill : ShmId → Nat → ByteArray → IO Unit := fun _ _ _ =>
+    throw (unavailable "memory shared with a display")
+  /-- `Op.displayAttach`. -/
+  displayAttach : DisplayId → ShmId → ByteArray → IO Nat := fun _ _ _ =>
+    throw (unavailable "memory shared with a display")
+  /-- A call of the macOS or Windows window shim (`Op.window`). For `macTransfer`, `macFiles`,
+  `winChosen` and `winFiles` the paths in the result must be those that the system's panel, a drop on
+  the window or, for `macFiles`, files opened with the app gave: the monitor makes grants of them. -/
+  window : (c : WindowCall) → IO c.Result := fun _ => throw (unavailable "a native window")
   /-- Standard input. -/
   stdin : IO IO.FS.Stream := IO.getStdin
   /-- Standard output. -/
@@ -174,9 +216,9 @@ where
 #guard tmpName "a.pdf" 7 == ".a.pdf.leanpdf-7.tmp"
 
 /-- **Atomic write** (`Save.writeAtomic`): a new temporary file in the same folder, written,
-closed, read back and compared, `prepare`d, renamed over `path`; removed on failure. -/
-def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath → IO Unit) :
-    IO Unit := do
+closed, read back and compared, `prepare`d, renamed over `path` (`replace`); removed on failure. -/
+def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath → IO Unit)
+    (replace : System.FilePath → System.FilePath → IO Unit := IO.FS.rename) : IO Unit := do
   let fp : System.FilePath := path
   let dir : System.FilePath := match fp.parent with
     | some d => if d.toString.isEmpty then "." else d
@@ -193,7 +235,7 @@ def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath �
     if !App.Save.sameBytes back bytes then
       throw (IO.userError s!"the temporary file {tmp} does not read back as written")
     prepare tmp
-    IO.FS.rename tmp fp
+    replace tmp fp
   catch e =>
     try IO.FS.removeFile tmp catch _ => pure ()
     throw e
@@ -218,6 +260,13 @@ def freshBytes (n : Nat) : IO ByteArray := do
   if parts.isEmpty then
     throw (IO.userError "no randomness from the operating system")
   return parts.foldl (· ++ ·) ByteArray.empty
+
+/-- `Op.listDir`: the entries of a folder, without `.` and `..`; `none` when it cannot be read. A
+symbolic link to a folder counts as a folder. -/
+def listFolder (path : String) : IO (Option (List DirEntry)) := do
+  let some entries ← (try some <$> System.FilePath.readDir path catch _ => pure none)
+    | return none
+  return some (← entries.toList.mapM fun e => return { name := e.fileName, isDir := ← e.path.isDir })
 
 /-- Whether the worker has exited (its status; reaps it). Never throws. -/
 def WorkerProc.exited? (w : WorkerProc) : IO (Option UInt32) := do
@@ -312,13 +361,13 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .writeFile g b => IO.FS.writeBinFile g.path b
   | .writeFileAtomic g b keepMode resolve => do
     let path ← if resolve then
-        try pure (← IO.FS.realPath g.path).toString catch _ => pure g.path
+        try c.backend.realPath g.path catch _ => pure g.path
       else pure g.path
-    writeAtomic path b fun tmp => if keepMode then c.backend.copyMode path tmp else pure ()
+    writeAtomic path b (fun tmp => if keepMode then c.backend.copyMode path tmp else pure ()) c.backend.replace
   | .createDirAll g => IO.FS.createDirAll g.path
   | .query .pathExists p => System.FilePath.pathExists p
   | .query .isDir p => System.FilePath.isDir p
-  | .query .realPath p => return (← IO.FS.realPath p).toString
+  | .query .realPath p => c.backend.realPath p
   | .query .writable p => c.backend.writable p
   | .query .size p => return (← System.FilePath.metadata p).byteSize.toNat
   | .startupFonts req => do
@@ -326,8 +375,11 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
     let cfg ← Fonts.listVersions
       { home := req.home.map System.FilePath.mk, userDirs := req.userDirs }
     let fs ← Fonts.findFacesIn cfg
-    return fs.map fun f => { face := f.face, path := f.path.toString, bytes := f.bytes,
-                             index := f.index }
+    let more ← if req.scripts then Fonts.findScriptsIn cfg else pure []
+    return (fs.map fun f => { face := f.face, path := f.path.toString, bytes := f.bytes,
+                              index := f.index }) ++
+      more.map fun (p, b) => { face := .helvetica, path := p.toString, bytes := b, index := 0
+                               script := true }
   | .cliGrant p out => return ⟨p, if out then .cliOutput else .cli⟩
   | .askOpen spec => do
     let p ← c.backend.askOpen spec
@@ -383,7 +435,7 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .monoNanos => IO.monoNanosNow
   | .sleep ms => IO.sleep ms
   | .randomBytes n => freshBytes n
-  | .getEnv k => IO.getEnv k.name
+  | .getEnv k => if k == .home then c.backend.home else IO.getEnv k.name
   | .exit code => do
     try (← c.backend.stdout).flush catch _ => pure ()
     try (← c.backend.stderr).flush catch _ => pure ()
@@ -405,7 +457,26 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .poll t => IO.hasFinished t
   | .cancel t => IO.cancel t
   | @Op.newPromise _ _ => IO.Promise.new
-  | .resolve p a => p.resolve a
+  | .resolve p a => do
+    -- First the value, then the ring, so that whoever wakes finds it. A failed ring is no error of the promise.
+    p.resolve a
+    try c.backend.ring catch _ => pure ()
+  | .listDir p => listFolder p
+  | .startupAuthority n => c.backend.startupAuthority n
+  -- The chooser and the questions are drawn by the program: only the monitor takes note.
+  | .chooserBegin .. => pure ()
+  | .chooserEnd => pure ()
+  | .windowAnswer _ => pure ()
+  | .displayConnect n => c.backend.displayConnect n
+  | .displayRead d most => c.backend.displayRead d most
+  | .displayWrite d bytes offset => c.backend.displayWrite d bytes offset
+  | .displayWait d writable ns => c.backend.displayWait d writable ns
+  | .displayClose d => c.backend.displayClose d
+  | .displayReserve size => c.backend.displayReserve size
+  | .displayFill m offset bytes => c.backend.displayFill m offset bytes
+  | .displayAttach d m packet => c.backend.displayAttach d m packet
+  | .window call => c.backend.window call
+  | .currentDate => c.backend.currentDate
 end
 
 /-- A fresh interpreter context. -/

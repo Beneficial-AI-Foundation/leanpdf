@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LeanPdfGtk.app's Info.plist (task 30.16a), the lean-gtk viewer beside LeanPdf.app with an identifier of its
+     own (ledger Decision D30 (1)). Copied by SRC/NATIVE/macos/gtk/build.sh, which sets the two version keys as
+     SRC/NATIVE/macos/build.sh does. The document types are those of LeanPdf.app (30.34): the rank
+     Alternate puts the app into the menu Open With and does not make it the app that opens PDFs by itself. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>LeanPDF (lean-gtk)</string>
+  <key>CFBundleName</key><string>LeanPDF</string>
+  <key>CFBundleExecutable</key><string>LeanPdfGtk</string>
+  <key>CFBundleIdentifier</key><string>org.baif.leanpdf.gtk</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>0.1.0</string>
+  <key>CFBundleIconFile</key><string>LeanPdfGtk</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHumanReadableCopyright</key><string>leanpdf contributors</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>PDF document</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.pdf</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>pdf</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

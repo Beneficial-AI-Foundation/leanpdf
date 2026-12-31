@@ -1,4 +1,4 @@
-import LeanPdf.Shell.Fonts.Search
+import LeanPdf.Shell.Fonts.Scripts
 import LeanPdf.Shell.Run.Read
 
 /-!
@@ -86,6 +86,11 @@ def findFacesIn (c : SearchConfig) : IO (List Found) := do
     cache := cache'
     if let some x := r then out := out ++ [x]
   return out
+
+/-- The first readable file of each group of `scriptFiles`. -/
+def findScriptsIn (c : SearchConfig) : IO (List (System.FilePath × ByteArray)) :=
+  scriptFiles.filterMapM fun files =>
+    (scriptCandidates c files).findSomeM? fun p => return (← readFont p).map (p, ·)
 
 /-- The directories of `$LEANPDF_FONT_DIR`. -/
 def userDirs : IO (List String) := do
