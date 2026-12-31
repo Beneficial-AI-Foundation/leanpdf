@@ -24,6 +24,7 @@ import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.App.Links
 import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.Ffi.Sidebar
+import LeanPdf.Shell.FfiView
 import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.Views.Pages
 import LeanPdf.Shell.Views.Raster
@@ -2390,3 +2391,8 @@ example : LeanPdfSpec.viewer_file_requests_allowed := LeanPdf.Proofs.viewer_file
 #print axioms LeanPdf.Proofs.field_text_states_nothing
 #print axioms LeanPdf.Proofs.panel_scene_eq_log
 #print axioms LeanPdf.Proofs.viewer_file_requests_allowed
+
+-- The lag on a Mac (30.c11): the search for the nearest character and the reader of the wire format in machine
+-- numbers equal the exact definitions (`@[csimp]`).
+#print axioms LeanPdf.Shell.App.Select.nearest_eq_nearestFast
+#print axioms LeanPdf.Shell.FfiView.getI64_eq_getI64Fast

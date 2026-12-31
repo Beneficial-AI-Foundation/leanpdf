@@ -155,7 +155,7 @@ def handed (b : ByteArray) : Option (List String) :=
 /-- A record of the shim: tag, number, how a dialog ended. -/
 def record (tag serial how : Nat) : ByteArray :=
   let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, 0, 0]
-  ⟨(low tag ++ low serial ++ List.replicate 8 0 ++ low how ++ List.replicate 108 0).toArray⟩
+  ⟨(low tag ++ low serial ++ List.replicate 8 0 ++ low how ++ List.replicate 116 0).toArray⟩
 
 -- The records are read as lean-gtk reads them.
 #guard Run.DisplayWin.dropOf (record 16 7 0) == some 7 && ((LeanGtk.Win.Drop.notice? (record 16 7 0)).toOption.join.map (·.serial)) == some 7 &&

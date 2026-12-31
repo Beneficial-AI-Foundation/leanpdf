@@ -144,6 +144,151 @@ def nearest (cs : Array Cell) (p : Pt) : Option Nat :=
     (acc.1 + 1, best)) (0, none)
   best.map (·.1)
 
+/-! ### The search in whole numbers -/
+
+/-- At least so many points lie between a place and an interval, from the whole points below its ends and below the place.
+Whole points and their squares fit into 32 bits, so that no number needs memory of its own. -/
+def gapBelow (lo hi x : Int) : Int :=
+  if 1 < lo - x then lo - x - 1 else if 1 < x - hi && lo < x then x - hi - 1 else 0
+
+/-- At most the squared distance. -/
+def distBelow (b : Box) (x y : Int) : Int :=
+  let dx := gapBelow b.llx.floor b.urx.floor x
+  let dy := gapBelow b.lly.floor b.ury.floor y
+  dx * dx + dy * dy
+
+private theorem mul_self_mono {a b : Rat} (h0 : 0 ≤ a) (h : a ≤ b) : a * a ≤ b * b :=
+  Rat.le_trans (Rat.mul_le_mul_of_nonneg_left h h0) (Rat.mul_le_mul_of_nonneg_right h (Rat.le_trans h0 h))
+
+/-- One axis of `distSq`. -/
+private def gap (lo hi x : Rat) : Rat := if x < lo then lo - x else if hi < x then x - hi else 0
+
+private theorem gapBelow_le (lo hi x : Rat) :
+    0 ≤ (gapBelow lo.floor hi.floor x.floor : Rat) ∧
+      (gapBelow lo.floor hi.floor x.floor : Rat) ≤ gap lo hi x := by
+  have one : ((1 : Int) : Rat) = 1 := rfl
+  have l1 := lo.floor_le; have l2 := lo.lt_floor_add_one
+  have h1 := hi.floor_le; have h2 := hi.lt_floor_add_one
+  have x1 := x.floor_le; have x2 := x.lt_floor_add_one
+  rw [Rat.intCast_add, one] at l2 h2 x2
+  unfold gapBelow gap
+  split
+  · rename_i h
+    have h : x.floor + 1 + 1 ≤ lo.floor := by omega
+    have h := Rat.intCast_le_intCast.2 h
+    simp only [Rat.intCast_add, Rat.intCast_sub, one] at h ⊢
+    split <;> grind
+  · split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have a := Rat.intCast_le_intCast.2 (show hi.floor + 1 + 1 ≤ x.floor by omega)
+      have b := Rat.intCast_le_intCast.2 (show lo.floor + 1 ≤ x.floor by omega)
+      simp only [Rat.intCast_add, Rat.intCast_sub, one] at a b ⊢
+      split
+      · grind
+      · split <;> grind
+    · have z : ((0 : Int) : Rat) = 0 := rfl
+      rw [z]
+      split
+      · grind
+      · split <;> grind
+
+/-- `distBelow` is a lower bound of `distSq`. -/
+theorem distBelow_le (b : Box) (p : Pt) :
+    (distBelow b p.x.floor p.y.floor : Rat) ≤ distSq b p := by
+  have ⟨x0, x1⟩ := gapBelow_le b.llx b.urx p.x
+  have ⟨y0, y1⟩ := gapBelow_le b.lly b.ury p.y
+  have x2 := mul_self_mono x0 x1
+  have y2 := mul_self_mono y0 y1
+  have e : distSq b p = gap b.llx b.urx p.x * gap b.llx b.urx p.x + gap b.lly b.ury p.y * gap b.lly b.ury p.y := rfl
+  simp only [distBelow, Rat.intCast_add, Rat.intCast_mul]
+  rw [e]
+  grind
+
+/-- A whole number above a number. -/
+def above (d : Rat) : Int := d.floor + 1
+
+/-- `above` is an upper bound. -/
+theorem lt_above (d : Rat) : d < (above d : Rat) := d.lt_floor_add_one
+
+/-- The nearest cell so far: its number, its squared distance, and a number `above` that. -/
+abbrev Near := Option (Nat × Rat × Int)
+
+/-- One cell of `nearestFast`: the exact distance is computed only if the whole numbers do not rule the cell out. -/
+def nearStep (p : Pt) (x y : Int) (acc : Nat × Near) (c : Cell) : Nat × Near :=
+  (acc.1 + 1, match acc.2 with
+    | some (j, e, most) =>
+      if most ≤ distBelow c.box x y then some (j, e, most)
+      else
+        let d := distSq c.box p
+        if d < e then some (acc.1, d, above d) else some (j, e, most)
+    | none => let d := distSq c.box p; some (acc.1, d, above d))
+
+/-- **`nearest` in whole numbers**: a page has thousands of cells, and a drag asks with every movement of the pointer.
+Exact fractions are computed only for the cells that may be nearer than the best one so far. -/
+def nearestFast (cs : Array Cell) (p : Pt) : Option Nat :=
+  let x := p.x.floor
+  let y := p.y.floor
+  (cs.foldl (nearStep p x y) (0, none)).2.map (·.1)
+
+private theorem fold_eq (p : Pt) (cs : List Cell) : ∀ (i : Nat) (n : Near), (∀ j e m, n = some (j, e, m) → e < (m : Rat)) →
+    (cs.foldl (fun (acc : Nat × Option (Nat × Rat)) c =>
+      let d := distSq c.box p
+      let best := match acc.2 with
+        | some (j, e) => if d < e then some (acc.1, d) else some (j, e)
+        | none => some (acc.1, d)
+      (acc.1 + 1, best)) (i, n.map fun t => (t.1, t.2.1))).2 =
+    (cs.foldl (nearStep p p.x.floor p.y.floor) (i, n)).2.map fun t => (t.1, t.2.1) := by
+  induction cs with
+  | nil => intros; rfl
+  | cons c cs ih =>
+    intro i n inv
+    simp only [List.foldl_cons]
+    have key : (match n.map fun t => (t.1, t.2.1) with
+        | some (j, e) => if distSq c.box p < e then some (i, distSq c.box p) else some (j, e)
+        | none => some (i, distSq c.box p)) = (nearStep p p.x.floor p.y.floor (i, n) c).2.map fun t => (t.1, t.2.1) := by
+      match n, inv with
+      | none, _ => rfl
+      | some (j, e, m), inv =>
+        have hm := inv j e m rfl
+        simp only [nearStep, Option.map_some]
+        by_cases h : m ≤ distBelow c.box p.x.floor p.y.floor
+        · have a := Rat.intCast_le_intCast.2 h
+          have b := distBelow_le c.box p
+          have : ¬ distSq c.box p < e := by grind
+          simp [h, this]
+        · simp only [h, ite_false]
+          split <;> rfl
+    have inv' : ∀ j e m, (nearStep p p.x.floor p.y.floor (i, n) c).2 = some (j, e, m) → e < (m : Rat) := by
+      intro j e m h
+      match n, inv with
+      | none, _ =>
+        simp only [nearStep, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨_, rfl, rfl⟩ := h
+        exact lt_above _
+      | some (j', e', m'), inv =>
+        simp only [nearStep] at h
+        split at h
+        · exact inv j e m h
+        · split at h
+          · simp only [Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨_, rfl, rfl⟩ := h
+            exact lt_above _
+          · exact inv j e m h
+    have := ih (i + 1) (nearStep p p.x.floor p.y.floor (i, n) c).2 inv'
+    rw [← key] at this
+    exact this
+
+/-- **The fast search finds the same cell**, so all compiled callers of `nearest` run it. -/
+@[csimp] theorem nearest_eq_nearestFast : @nearest = @nearestFast := by
+  funext cs p
+  have h := fold_eq p cs.toList 0 none (by simp)
+  unfold nearest nearestFast
+  simp only [← Array.foldl_toList]
+  refine (congrArg (Option.map (·.1)) h).trans ?_
+  rw [Option.map_map]
+  rfl
+
 /-- The cell range (low, high) selected by a drag from page point `p` to `q`. -/
 def dragRange (cs : Array Cell) (p q : Pt) : Option (Nat × Nat) :=
   match nearest cs p, nearest cs q with
@@ -673,6 +818,12 @@ private def samplePT : Text.PageText :=
 #guard (dragRange sampleCells ⟨150, 703⟩ ⟨101, 690⟩).map (fun (a, b) => rangeText sampleCells a b)
   == some "orld\nZ"
 #guard dragRange #[] ⟨0, 0⟩ ⟨1, 1⟩ == none
+-- The fast search beside the definition (`#guard` does not run the compiled form of `nearest` by itself).
+#guard (List.range 40).all fun i => (List.range 40).all fun j =>
+  let p : Pt := ⟨60 + (i : Rat) * 17 / 3, 640 + (j : Rat) * 23 / 7⟩
+  nearestFast sampleCells p == (sampleCells.foldl (fun (acc : Nat × Option (Nat × Rat)) c =>
+    let d := distSq c.box p
+    (acc.1 + 1, if acc.2.all (d < ·.2) then some (acc.1, d) else acc.2)) (0, none)).2.map (·.1)
 -- Double click: the word around a cell (the overprint belongs to "Hello").
 #guard wordAt sampleCells 1 == (0, 5) && wordAt sampleCells 7 == (6, 10)
 #guard rangeText sampleCells (wordAt sampleCells 8).1 (wordAt sampleCells 8).2 == "World"

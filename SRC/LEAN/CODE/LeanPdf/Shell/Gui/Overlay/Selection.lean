@@ -9,14 +9,15 @@ Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure. Which glyphs be
 
 A drag knows two points of the document, not of the window, so it stays right while the pages scroll under
 it. If the text of its pages is not there yet, the selection appears with the text, also after the
-release. The selection follows the pointer at most every `followNs`.
+release. The selection follows the pointer with every movement, so that each costs one frame. Only while the pointer is at
+an edge a timer runs, which moves the pages every `followNs`.
 -/
 
 namespace LeanPdf.Shell.Gui.Overlay
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
 
-/-- The pause between two steps in which the selection follows the pointer, 16 ms. -/
+/-- The pause between two steps of the pages while the pointer is held at an edge, 16 ms. -/
 def followNs : Nat := 16000000
 
 /-- How far a press may move and still be a click, logical pixels. -/
@@ -97,20 +98,21 @@ def pull (margin length : Nat) (at' : Int) : Int :=
   else 0
 
 /-- The selection follows the pointer: the pages move if it is at the edge, and a timer looks again. If the
-canvas does not hold the button any more, the release was lost. -/
+canvas does not hold the button any more, the release was lost. While that timer runs (`following`), a movement of the
+pointer changes the selection only: the pages move with the timer, however often the pointer does. -/
 def follow (s : State) (o : Part) : Step Part :=
   match o.press with
-  | none => .same { o with following := false, moved := false }
+  | none => .same { o with following := false }
   | some d =>
     let held := d.held && s.canvas.held == some .pages
     let d := { d with stop := (pointAt s d.pointer).getD d.stop, held }
     let (x, y) := Canvas.device s.opts d.pointer
     let margin := (s.opts.scale.edge (.ofPx 8)).toNat
     let (dx, dy) := if d.selects && held then (pull margin s.canvas.port.1 x, pull margin s.canvas.port.2 y) else (0, 0)
-    let moves := dx != 0 || dy != 0
-    let r := resolve s { o with press := some d, moved := false, following := moves || o.moved }
+    let moves := (dx != 0 || dy != 0) && !o.following
+    let r := resolve s { o with press := some d, following := moves || o.following }
     { part := r.part
-      cmds := r.cmds ++ (if r.part.following then [.after followNs (.overlay .follow)] else [])
+      cmds := r.cmds ++ (if moves then [.after followNs (.overlay .follow)] else [])
       send := r.send ++ (if moves then [.canvas (.scroll dx dy)] else []) }
 
 /-- Nothing is selected, and no press waits for anything. -/
@@ -135,8 +137,7 @@ def move (s : State) (o : Part) (p : Pointer) : Step Part :=
   | none => .same o
   | some d =>
     let d := { d with pointer := p.onCanvas, selects := d.selects || !near slop p.position d.origin }
-    let o := { o with press := some d, moved := true }
-    if o.following then .same o else follow s o
+    follow s { o with press := some d }
 
 /-- The button is released: a press that has not moved was a click, which may be on a link. -/
 def release (s : State) (o : Part) (p : Pointer) : Step Part :=

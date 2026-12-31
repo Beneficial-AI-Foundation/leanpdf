@@ -56,7 +56,7 @@ def update (m : Msg) (s : State) : Step Part :=
   | .rested => rested s o
   | .leave => leave s o
   | .searchOver serial => overdue o serial
-  | .follow => if o.moved || o.press.isSome then follow s { o with following := false } else .same { o with following := false }
+  | .follow => follow s { o with following := false }
   | .hover position => .same { o with pointer := position }
   | .openLink address => ask o address
   | .linkAnswer yes => answered o yes

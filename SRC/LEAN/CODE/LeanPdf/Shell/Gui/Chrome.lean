@@ -117,6 +117,13 @@ def placeAt (s : State) (p : LeanGtk.Point) : Place :=
 /-- Whether a panel of this area is over the window. -/
 def Part.panel (c : Part) : Bool := c.about || c.warning || c.files.isSome
 
+/-- **The primary button went down or up**, also in a question or the chooser, which the messages of `pressed` do not reach:
+which control has a button of lean-gtk over it now (`Part.under`). -/
+def Part.grab (c : Part) : LeanGtk.PointerAction → Part
+  | .down 1 => { c with grabbed := true, under := (c.hover.filter Spot.button).map Spot.key }
+  | .up 1 => { c with grabbed := false, under := c.hover.map Spot.key }
+  | _ => c
+
 /-- **A button of the pointer went down.** An open menu takes it: in the menu, or on what opened it, the
 tap that follows acts; anywhere else it only closes the menu, as with Tk. -/
 def pressed (s : State) (p : Pointer) (button : UInt8) (act : Option LeanGtk.UserActivation) : Step Part :=
@@ -214,7 +221,7 @@ def update (m : Msg) (s : State) : Step Part :=
     else if (rows s p).any (·.live) then .same (c.pop p) else .same c.shut
   | .choose row => choose s row
   | .hover spot true =>
-    let c := { c with hover := some spot, visits := c.visits + 1, tip := false }
+    let c := { c with hover := some spot, visits := c.visits + 1, tip := false, under := if c.grabbed then c.under else some spot.key }
     -- With a menu of the menu bar open, the pointer opens the menu whose heading it reaches.
     let other := match c.popup with
       | some (.menu i) => (headings s).find? fun (h : Nat × Menu.Menu × Box) => h.1 != i && spot.key == s!"menu {h.1}"
@@ -225,8 +232,8 @@ def update (m : Msg) (s : State) : Step Part :=
       { part := if spot.key.startsWith "row " then { c with row := none } else c
         cmds := if spot.tip.isEmpty then [] else [.after tipDelay (.chrome (.tip c.visits))] }
   | .hover spot false =>
-    if c.hover.any fun h => h.key == spot.key && h.clicks == spot.clicks then
-      .same { c with hover := none, tip := false }
+    if c.hover.any fun h => h.key == spot.key && h.clicks == spot.clicks && h.button == spot.button then
+      .same { c with hover := none, tip := false, under := if c.grabbed then c.under else none }
     else .same c
   | .tip visit => .same { c with tip := c.visits == visit && c.hover.isSome && !c.held }
   | .turned =>

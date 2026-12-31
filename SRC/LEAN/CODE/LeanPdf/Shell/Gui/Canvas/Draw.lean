@@ -10,7 +10,8 @@ import LeanGtk.View.Builder
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure. One node of lean-gtk draws everything: the
 pages in view, what other areas draw over them, and the scrollbars.
 
-**The speed rests on the kind of the items.** Everything here but the colour around the pages (`around`) is an image without smoothing, stretched to
+**The speed rests on the kind of the items.** Everything here but the colour around the pages (`around`) and the narrow thumbs
+of the scrollbars (`pill`) is an image without smoothing, stretched to
 a rectangle of whole pixels: lean-gtk's `Graphics/Tree/Fast/Spans.lean` copies such images row by row. A
 plain colour is an image of one pixel. An image drawn with smoothing or turned is computed pixel by
 pixel. A scrollbar in the window turns off lean-gtk's other fast path, which moves the last picture
@@ -116,6 +117,11 @@ def around (colours : Colours) (frame : IRect) (pages : List IRect) : List Displ
 /-- What another area draws over page `p`, whose picture lies in the given frame (`Gui/View.lean`). -/
 abbrev Layer := (p : Nat) → IRect → List DisplayList
 
+/-- A bar whose ends are half circles: the thumb of a scrollbar. -/
+def pill (r : IRect) (colour : Rgba) : DisplayList :=
+  .roundedRect ⟨.ofPx r.x0, .ofPx r.y0, .ofPx r.x1, .ofPx r.y1⟩
+    (.ofRat ((min (r.x1 - r.x0) (r.y1 - r.y0) : Int) / 2)) (.solid colour)
+
 /-- **The canvas's picture** in its frame. -/
 def draw (c : Part) (layers : Layer) (frame : IRect) (colours : Colours := .light) : DisplayList :=
   let port : IRect := ⟨frame.x0, frame.y0, frame.x0 + c.port.1, frame.y0 + c.port.2⟩
@@ -137,7 +143,7 @@ def draw (c : Part) (layers : Layer) (frame : IRect) (colours : Colours := .ligh
         | _ => false
       let rest := (c.bar a).axis.maxOffset != 0
       (stretched frame (dotOf colours.trough) track).toList ++
-        (if rest then (stretched frame (dotOf (if held then colours.thumbHeld else colours.thumb)) slider).toList else [])
+        (if rest then [pill slider (if held then colours.thumbHeld else colours.thumb)] else [])
     else []
   .container (around colours frame ((shown.map placeOf).filterMap (common port)) ++ pages ++ bar .y ++ bar .x)
 

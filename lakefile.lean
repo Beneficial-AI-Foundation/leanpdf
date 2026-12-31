@@ -207,7 +207,7 @@ commit on lean-gtk's main. `libraryOnly` keeps lean-gtk's own `Tests.*` modules 
 
 require «lean-gtk» from git
   "https://github.com/Beneficial-AI-Foundation/lean-gtk.git" @
-  "e85bc0769f007d3acd5a86ea3a48620e85eecd41"
+  "fef55fd545f7b472b0bafc3f7d91d97d08f3136a"
   with NameMap.empty.insert `libraryOnly "true"
 
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the

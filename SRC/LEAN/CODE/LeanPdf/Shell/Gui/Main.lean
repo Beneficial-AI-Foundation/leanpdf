@@ -42,6 +42,8 @@ structure Setup where
   systemFiles : Bool := false
   /-- The menus are in the menu bar of the system (`Options.systemMenu`). -/
   systemMenu : Bool := false
+  /-- The steps of a scroll keep a pause (`Options.pauses`). -/
+  pauses : Bool := true
   /-- Ask at the start whether the program is x64 code on an ARM64 machine (`Options.emulated`). -/
   asksEmulation : Bool := false
   /-- Paths and names of files are those of Windows (`Options.windows`). -/
@@ -203,7 +205,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
                opts := { scale := setup.scale.getD .one, size, route := setup.route, mode, subst,
                          platform := setup.platform
                          takesDrops := setup.takesDrops, systemFiles := setup.systemFiles
-                         systemMenu := setup.systemMenu, windows := setup.windows, emulated } }
+                         systemMenu := setup.systemMenu, pauses := setup.pauses, windows := setup.windows, emulated } }
 
 /-- What the loop asks of a session. No error in it ends the loop (`Session.effect`). -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=

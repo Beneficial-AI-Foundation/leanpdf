@@ -51,6 +51,9 @@ structure Spot where
   tip : String
   /-- Where it is. -/
   at' : Box
+  /-- The pointer is on the button that lies over the control (`Look.control`), not on the control's own node. lean-gtk
+  says this before the press that follows, so a press belongs to this node. -/
+  button : Bool := false
   deriving DecidableEq, Repr
 
 /-- A menu that is open. Only one is open at a time. -/
@@ -177,6 +180,11 @@ structure Part where
   hover : Option Spot := none
   /-- The pointer is held down on it. -/
   held : Bool := false
+  /-- The control that a button of lean-gtk lies over (`Look.control`): the one under the pointer. From a press to the
+  release it stays if the press was on the button, and there is none if the press was on the control's own node. -/
+  under : Option String := none
+  /-- The primary button of the pointer is down, wherever: from the press to the release (`Part.grab`). -/
+  grabbed : Bool := false
   /-- Counts the visits of the pointer to controls. -/
   visits : Nat := 0
   /-- The tooltip of `hover` is shown. -/

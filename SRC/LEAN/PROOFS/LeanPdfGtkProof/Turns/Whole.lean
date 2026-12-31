@@ -182,6 +182,11 @@ theorem g_acted {s t} (a d) (g : Good s t) : Good s (t.acted a d) := by
     · exact .cons rfl .nil
     · exact .nil
 
+omit [Panels] in
+/-- `Chrome.Part.grab` leaves the log. -/
+theorem grab_files (c : Chrome.Part) (a) : (c.grab a).files = c.files := by
+  unfold Chrome.Part.grab; split <;> rfl
+
 /-- The pointer states no answer: buttons have messages of their own. -/
 theorem g_gesture_pointer (e : LeanGtk.Event) (a s) (h : ∀ k, e.raw ≠ .key k) : Good s (handle (.gesture e a) s) := by
   unfold handle
@@ -190,12 +195,12 @@ theorem g_gesture_pointer (e : LeanGtk.Event) (a s) (h : ∀ k, e.raw ≠ .key k
   · rename_i k hk; exact (h k hk).elim
   · refine g_acted _ _ ?_
     split
-    · refine ⟨⟨.cons rfl .nil, ?_⟩, .inr rfl⟩
+    · refine ⟨⟨.cons rfl .nil, ?_⟩, .inr (grab_files ..)⟩
       dsimp only
       split
       · exact .nil
       · split <;> exact .cons rfl .nil
-    · refine g_send (.refl s) (.append ?_ (.cons rfl .nil))
+    · refine g_send (.inr (grab_files ..)) (.append ?_ (.cons rfl .nil))
       split
       · exact .nil
       · split <;> exact .cons rfl .nil

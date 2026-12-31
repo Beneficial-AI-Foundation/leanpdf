@@ -713,9 +713,69 @@ The runner's display then got its largest mode, 1920 × 1080 (`display-mode.swif
 | All ten: median / p95 | 7.1 / 18.9 | 10.4 / 18.5 | 16.7: **missed** in both, 9 of 20 sessions within it |
 | Page asked for to there, p95, two rounds; `LeanPdf.app` beside it | 324, 315; 437 | 404, 420; 579 | 500: met |
 
-The same program needs twice as long on one of these machines as on the other. **The limit is not shown for macOS**; a real Mac has to say (part D of `mac-checks.md`).
+The same program needs twice as long on one of these machines as on the other. **The limit is not shown for macOS** on these machines; a real Mac meets it (next section).
 
 No refusal, no turn over 5 s, every exit code 0, all 326 pages on macOS (twice) and all 325 on Windows.
+
+### A real Mac (30.c11, check D1 of `mac-checks.md`)
+
+Measured 2026-12-28 on a MacBook Pro (Mac17,6, Apple M5 Max), macOS 27.2.1, on mains power, with its built-in display (scale 2, up to 120 Hz) and an external one of
+1920 × 1080 (scale 1, 60 Hz). Commit `c62f9e9c`, and the same with the round scroll bar ("new bar": the thumb with round ends on a lighter
+trough, not committed when it was measured). `gui-times.py --scroll --size 1920x1080` with `1706` and `2303`; each session is 1200 notches. ms; one p95 for each session.
+
+| Frame while scrolling | Program | Sessions | Median / p95 / longest | p95 of each session | Threshold |
+|---|---|---|---|---|---|
+| 1920 × 1018 at scale 1 | `c62f9e9c` | 6 | 4.9 / 7.3 / 16.7 | 7.1, 7.4, 6.8, 7.6, 7.1, 8.0 | 16.7: met |
+| | new bar | 6 | 4.8 / 7.2 / 16.0 | 6.8, 7.3, 7.2, 7.3, 6.9, 7.3 | 16.7: met |
+| 3456 × 1956 at scale 2 | `c62f9e9c`, busier machine | 10 | 6.8 / 18.5 / 30.6 | 12.5 to 25.8 | 33: met |
+| | `c62f9e9c` | 4 | 4.9 / 12.3 / 23.2 | 12.1, 12.5, 11.6, 12.0 | 33: met |
+| | new bar | 4 | 5.2 / 14.8 / 27.8 | 11.7, 12.6, 12.6, 15.9 | 33: met |
+
+| The pinned corpus, 16 files | `LeanPdf.app` | `viewer-gtk`, `c62f9e9c`, 3200 × 1956 at scale 2 | Threshold |
+|---|---|---|---|
+| Pages | 326 of 326 | 326 of 326 | all |
+| Page asked for to there: median / p95 / longest | 64 / 218 / 682 | 62 / 210 / 613 | p95 ≤ 500: met |
+| Next page to complete view: median / p95 | 59 / 147 | 85 / 268 | |
+| Peak footprint: app, worker | 176, 110 MiB | 361, 137 MiB (391 for the program while scrolling) | ≤ 1 GiB: met |
+
+What to know when reading them:
+
+* **The machine was not quiet.** A Docker sandbox took nearly eight cores (median) during the ten sessions at scale 2. During the corpus runs it was mostly idle, with
+  peaks of seven cores, and at the ends of the other runs it took between almost none and eight. The old and the new bar ran in turn; the slowest session of the new one (15.9) was the last, with the sandbox at eight cores
+  when it ended. Whether the new bar costs anything at scale 2 is therefore not settled; at scale 1 it does not.
+* 1018 points is the height that the external display leaves below the title bar. At scale 2 the window is as large as the built-in display allows.
+* The viewer opens on the display that is active. For these sessions a small library outside the repository, loaded into the measuring program only, moved the window to
+  the display named; it does nothing after that. The corpus run had no such help.
+* The two programs' page times are not strictly comparable: the app is measured without a window, as above.
+* No refusal, no turn over 5 s, every exit code 0.
+
+### Lag on a Mac: 120 inputs a second
+
+The check above plays notches one after the other. A trackpad does not wait: 1200 inputs in 10 s, `1706`, 3456 × 1956 at scale 2, the same Mac, 2026-12-28.
+`before` is `c62f9e9c` with the round bar; `after` has the changes below. A rate under 120 means that the picture is still behind when the hand has stopped.
+
+| Input | Before: inputs handled a second, frame median / p95 | After |
+|---|---|---|
+| Selecting at 300 % | 25; 19.5 / 26.1 ms | 120; 2.9 / 7.5 ms |
+| Scrolling at 300 % | 27; 8.4 / 34.4 ms, and 1.9 more frames for each input | 46; 19.3 / 21.7 ms |
+| Scrolling, whole page in view | 43; 16.3 / 28.9 ms | 79; 12.2 / 13.1 ms |
+| Pinch (nothing changed here) | 31; 31.6 / 50.3 ms | 41; 25.4 / 28.3 ms |
+
+The machine was less busy after than before: the pinch shows by how much, about a quarter. One session each.
+
+* **Selecting** looked for the nearest character with exact fractions, for each character of the page. Whole numbers now rule out nearly all of them
+  (`Select.nearestFast`, equal to `nearest` by proof), and each movement costs one frame instead of two. `LeanPdf.app` uses the same function: 19 to 28 ms of processor time a
+  movement before, 3 to 5 after (pages 1 and 2).
+* **Scrolling** kept a pause that only the X server needs, and each of its two timers drew a frame (`Options.pauses`, off on macOS).
+* **Scrolling `LeanPdf.app` in a long document** decoded the places of all pages twice for each step, with big numbers (`FfiView.getI64Fast`, equal to `getI64` by proof). A made
+  file of 1500 pages, 120 steps a second: 12 % of the main thread's turns took over 16.7 ms, now none in the same run; it was busy for 64 % of the time, now 17 %. In a paper of 100 pages no
+  turn was late before either, so if scrolling lags in a file of that size the cause is another one.
+* **What was left was in lean-gtk**: it drew a frame for each input that waits ([59](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/59)), also when nothing changed ([60](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/60)), and a moved
+  page cost about 20 ms at scale 2 ([61](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/61)). With the pin `ec6d5ed7`, which has all three, every scene ends
+  with its input. Pictures a second, frame median / p95: scrolling at 300 % 102, 8.9 / 11.7 ms; whole page 119, 6.6 / 8.3; pinch 60, 16.5 / 19.6; selecting 5.6 / 8.0, and
+  two inputs in three change no pixel. With the Draw tool nothing is merged, so that a stroke keeps every place (`HostMac.macMerges`).
+
+`LeanPdfGtkSmoke --feel SCENE LOG FILE` measures it (`GuiTests/MacSmoke.lean`), with `fit`, `scroll`, `diagonal`, `pinch`, `select` or `selected`.
 
 ### How to repeat it
 

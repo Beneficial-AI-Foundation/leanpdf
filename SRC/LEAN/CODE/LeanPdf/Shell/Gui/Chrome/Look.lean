@@ -7,6 +7,7 @@ import LeanGtk.Widgets.TextField
 import LeanGtk.View.Builder
 import LeanGtk.View.Modifiers
 import LeanGtk.View.Offset
+import LeanGtk.View.Environment
 
 /-!
 # How the bars and panels are drawn (task 30.13)
@@ -170,44 +171,78 @@ def Face.fill (f : Face) (c : Colours) (isOn : Bool) : Option Rgba :=
 question, so that lean-gtk's own focus, which nobody sees, does not stay on it. -/
 def birth (s : State) : Nat := s.canvas.clicks + s.chrome.tabs + s.files.turns
 
-/-- The name of the nodes of controls; `Chrome.stops` looks for it. -/
+/-- The name of a control's node; `Chrome.stops` looks for it. Its `label`, which nobody sees, is the key of the control. -/
 def controlNode : String := "Control"
+
+/-- A grid of one cell of the box's size. Its child gets this size; a frame would leave a field or a
+button as small as its text. -/
+def cell (b : Box) : LeanGtk.Grid :=
+  { columns := #[.fixed (len b.w)], rows := #[.fixed (len b.h)], cells := #[⟨0, 0, 1, 1⟩]
+    valid := by simp [GridCell.Valid], apart := by simp }
 
 /-- **A control**: a tap sends `tap`; `none`: it cannot be used now. `key` names it in the whole window.
 `draw` gets its look, its rectangle in device pixels and the device pixels of one logical pixel. `born`: only for a
-control that lean-gtk's own focus is to press (`Overlay.question`), whose identity must be known in advance. -/
+control that lean-gtk's own focus is to press (`Overlay.question`), whose identity must be known in advance.
+
+**Under the pointer a button of lean-gtk lies over it**, because only on a button a click counts however long it lasts and
+wherever the pointer went before the release (`Grab.control`); on another view it is lost after 250 ms. The button stays
+until the release (`Part.under`). It is not on every control, because lean-gtk paints the shape of a button whatever its
+colours are, and then each frame of a scroll or a pinch took a quarter longer. A press that comes before the window shows
+the button is on the node below; then the button waits for the release, and the click counts if it is short.
+
+What lean-gtk paints is not our look. So the button is a plain one without colours, which leaves an edge under the
+pointer, and our look lies over it once more, on `ground`, the colour that the control lies on. `round`: the ground has
+round corners, a little less round than those of the button that it covers, for a control in the corner of a round
+panel. -/
 def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
-    (draw : Face → Rect → Rat → List DisplayList) (tip : String := "")
-    (role : A11y.Role := .button) (checked : Option Bool := none) (born : Nat := birth s) : LeanGtk.View Gui.Msg :=
+    (ground : Rgba) (draw : Face → Rect → Rat → List DisplayList) (tip : String := "")
+    (role : A11y.Role := .button) (checked : Option Bool := none) (born : Nat := birth s) (round : Bool := false) :
+    LeanGtk.View Gui.Msg :=
   let c := s.chrome
   let here := c.hover.any (·.key == key)
   let face : Face := if tap.isNone then .off else if here && c.held then .press else if here then .hover else .rest
   let spot : Spot := { key, clicks := born, tip, at' }
-  place b at' <| .emit {
-    kind := .custom controlNode
-    key := some (Storable.encode (key, born))
-    props := {
-      minimum := ⟨len at'.w, len at'.h⟩, disabled := tap.isNone && tip.isEmpty, label := key
-      accessibilityLabel := some name, accessibilityRole := some role, checked
-      draw := some fun frame scale _ =>
-        let r : Rect := ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩
-        let k := scale.factor
-        .container (draw face r k ++
-          if c.ring == some key then [.border r (.ofRat (4 * k)) (.ofRat (2 * k)) (.solid s.colours.focus)] else []) }
-    handlers := { onTap := tap, onHover := some fun inside => .chrome (.hover spot inside) } }
+  let look (under : List DisplayList) (r : Rect) (k : Rat) : DisplayList :=
+    .container (under ++ draw face r k ++
+      if c.ring == some key then [.border r (.ofRat (4 * k)) (.ofRat (2 * k)) (.solid s.colours.focus)] else [])
+  let rect (frame : LeanGtk.IRect) : Rect := ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩
+  let handlers (button : Bool) : LeanGtk.Handlers Gui.Msg :=
+    { onTap := tap, onHover := some fun inside => .chrome (.hover { spot with button } inside) }
+  Group do
+    place b at' <| .emit {
+      kind := .custom controlNode, key := some (Storable.encode (key, born)), handlers := handlers false
+      props := {
+        minimum := ⟨len at'.w, len at'.h⟩, disabled := tap.isNone && tip.isEmpty, label := key
+        accessibilityLabel := some name, accessibilityRole := some role, checked
+        draw := some fun frame scale _ => look [] (rect frame) scale.factor } }
+    if tap.isSome && c.under == some key then
+      -- Without motion: lean-gtk would make frames for a change of colour that nobody sees.
+      place b at' <| ((View.Grid (grid := some (cell at')) <| .emit {
+        kind := .button, handlers := handlers true
+        props := {
+          accessibilityLabel := some name, accessibilityRole := some role, checked
+          buttonStyle := some .plain, background := some .transparent, foreground := some .transparent } }).environment
+            .reduceMotion true).id ("under the pointer", key, born)
+      place b at' <| .emit {
+        kind := .custom "Face"
+        props := {
+          minimum := ⟨len at'.w, len at'.h⟩
+          draw := some fun frame scale _ =>
+            let (r, k) := (rect frame, scale.factor)
+            look [if round then .roundedRect r (.ofRat (4 * k)) (.solid ground) else filled r ground] r k } }
 
-/-- A round button with an icon, 32 pixels wide, as in the Tk viewer. -/
+/-- A round button with an icon on a bar, 32 pixels wide, as in the Tk viewer. -/
 def iconButton (s : State) (b at' : Box) (key iconName tip : String) (tap : Option Gui.Msg)
     (isOn : Bool := false) : LeanGtk.View Gui.Msg := Group do
-  control s b at' key tip tap (tip := tip) (checked := if isOn then some true else none) fun face r k =>
+  control s b at' key tip tap s.colours.bar (tip := tip) (checked := if isOn then some true else none) fun face r k =>
     (face.fill s.colours isOn).toList.map fun c =>
       .roundedRect (r.inset (.uniform (.ofRat k))) (.ofRat (15 * k)) (.solid c)
   iconAt s b at' iconName (if tap.isSome then s.colours.ink else s.colours.inkOff)
 
-/-- A button with a frame and a text in it. -/
-def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.Msg) (born : Nat := birth s) :
-    LeanGtk.View Gui.Msg := Group do
-  control s b at' key title tap (born := born) fun face r k =>
+/-- A button with a frame and a text in it, on a panel, or on what has the colour `ground`. -/
+def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.Msg) (born : Nat := birth s)
+    (ground : Rgba := s.colours.paper) : LeanGtk.View Gui.Msg := Group do
+  control s b at' key title tap ground (born := born) fun face r k =>
     [.roundedRect r (.ofRat (4 * k)) (.solid ((face.fill s.colours false).getD s.colours.paper)),
      .border r (.ofRat (4 * k)) (.ofRat k) (.solid s.colours.edge)]
   label s b at' title (if tap.isSome then s.colours.ink else s.colours.inkOff) .center
@@ -217,12 +252,6 @@ def fieldName : Typing → String
   | .page => "page"
   | .goto => "goto"
   | .find => "find"
-
-/-- A grid of one cell of the box's size. Its child gets this size; a frame would leave a field as small as
-its text. -/
-def cell (b : Box) : LeanGtk.Grid :=
-  { columns := #[.fixed (len b.w)], rows := #[.fixed (len b.h)], cells := #[⟨0, 0, 1, 1⟩]
-    valid := by simp [GridCell.Valid], apart := by simp }
 
 /-- A text field. `name` is also what it shows while it is empty. With `Part.fields` in its key it loses the
 focus when typing ends. -/

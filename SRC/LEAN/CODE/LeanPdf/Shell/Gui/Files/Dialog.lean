@@ -127,7 +127,7 @@ def rowView (s : State) (whole box : Chrome.Box) (c : Chooser) (i : Nat) (name :
     LeanGtk.View Gui.Msg := Group do
   let chosen := c.row == some i
   Look.control s whole box s!"file {i}" (if folder then "Folder " ++ name else name)
-      (some (.files (.chooser (.pick i)))) (role := .listItem) (checked := if chosen then some true else none)
+      (some (.files (.chooser (.pick i)))) s.colours.paper (role := .listItem) (checked := if chosen then some true else none)
     fun face r _ => ((face.fill s.colours chosen).toList.map (Look.filled r))
   -- A file has no / in its name, so none can look like a folder.
   Look.label s whole ⟨box.x + 10, box.y, box.w - 20, box.h⟩ (if folder then Viewer.identityClean name ++ "/" else name)

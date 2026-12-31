@@ -170,8 +170,6 @@ structure Part where
   all : Option Nat := none
   /-- A timer runs that will send `Msg.follow`. -/
   following : Bool := false
-  /-- The pointer has moved since the selection last followed it. -/
-  moved : Bool := false
   /-- A click in place that waits for the links of its page. -/
   click : Option PagePoint := none
   /-- A timer runs that will send `Msg.rested`: where the view was when it began. -/

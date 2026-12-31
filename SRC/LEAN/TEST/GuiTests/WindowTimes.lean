@@ -20,6 +20,11 @@ so that no new page comes. A line for each frame, in ns:
   the return of the call that gave the picture to the system; when the first notch was given that it shows, 0 if none.
   What the system then does with the picture (its compositor, the screen) is not in it.
 
+`LeanPdfGtkSmoke --feel SCENE LOG FILE.pdf` gives other inputs than the wheel, 120 a second as a trackpad does
+(`MacSmoke.feel`): scrolling at 300 %, a pinch, a selection that is dragged. The log is that of `--scroll`, with a line `status`
+and lean-gtk's counts: `merged`, inputs that it took together with the next one, and `unchanged`, frames that were not shown because no
+pixel was another one.
+
 `--pages` is the corpus pass of `Gui/Test/Corpus.lean` with its log. The memory is 0 there: `gui-times.py` reads it.
 Both logs also have `window W H SCALE`, as the window's code told it last: pixels, and the scale in percent.
 -/
@@ -67,6 +72,10 @@ structure Meter where
   begun : Nat := 0
   /-- The pointer came to the window. -/
   entered : Bool := false
+  /-- How many of `Inputs.before` were given. -/
+  prepared : Nat := 0
+  /-- The time between two inputs, ns. -/
+  every : Nat := gap
   /-- The request to close was given. -/
   closing : Bool := false
   /-- The frames. -/
@@ -82,18 +91,23 @@ structure Inputs where
   wheel : Bool → ByteArray
   /-- The request to close. -/
   close : ByteArray
+  /-- What is given before the inputs that are measured. The window rests after it. -/
+  before : List ByteArray := []
+  /-- The inputs that are measured, if they are not the notches: the first has the number 0. -/
+  step : Option (Nat → ByteArray) := none
 
 /-- **The next move** at the time `now`: the record to give at once, or how long nothing is to be given, ns. -/
 def Meter.move (m : Meter) (i : Inputs) (now : Nat) : Except Nat (ByteArray × Meter) :=
   let last := (m.frames.back?.map (·.shown)).getD 0
   let quiet := if last + rest ≤ now then 0 else last + rest - now
   if !m.scroll || m.closing || m.frames.isEmpty then .error rest
-  else if m.given == 0 && quiet != 0 then .error quiet
+  else if m.given == 0 && quiet != 0 && (m.prepared == 0 || i.before.length ≤ m.prepared) then .error quiet
   else if !m.entered then .ok (i.enter, { m with entered := true })
+  else if let some r := i.before[m.prepared]? then .ok (r, { m with prepared := m.prepared + 1 })
   else if m.given < notches then
-    let due := if m.given == 0 then now else m.begun + m.given * gap
+    let due := if m.given == 0 then now else m.begun + m.given * m.every
     if now < due then .error (due - now)
-    else .ok (i.wheel (m.given / 15 % 2 == 0), { m with
+    else .ok ((i.step.map (· m.given)).getD (i.wheel (m.given / 15 % 2 == 0)), { m with
       given := m.given + 1, begun := if m.given == 0 then now else m.begun, input := if m.input == 0 then now else m.input })
   else if quiet != 0 then .error quiet
   else .ok (i.close, { m with closing := true })
@@ -128,8 +142,9 @@ def shown (meter : IO.Ref Meter) : IO Unit := do
 /-- **One run**: `window` gives the calls of the window with the meter around them, `host` opens it. -/
 def run (scroll : Bool) (log : System.FilePath) (file : String) (base : Backend) (setup : Gui.Setup)
     (host : Gui.WindowHost) (fonts : LeanGtk.LayoutFonts .default)
-    (window : IO.Ref Meter → (c : WindowCall) → IO c.Result) : IO UInt32 := do
-  let meter ← IO.mkRef { scroll }
+    (window : IO.Ref Meter → (c : WindowCall) → IO c.Result) (every : Nat := gap)
+    (more : IO (List String) := pure []) : IO UInt32 := do
+  let meter ← IO.mkRef { scroll, every }
   let ctx ← Ctx.new { base with window := window meter } { args := [file], toolkit := .leanGtk }
   let trace ← IO.mkRef { since := ← IO.monoNanosNow }
   let code ← ctx.run do
@@ -146,7 +161,7 @@ def run (scroll : Bool) (log : System.FilePath) (file : String) (base : Backend)
   let (w, h, scale) := m.size
   let lines := (← trace.get).lines.reverse ++
     (if scroll then m.frames.toList.map fun f => s!"frame\t{f.woke}\t{f.shown}\t{f.input}" else []) ++
-    [s!"window\t{w}\t{h}\t{scale}"] ++ Corpus.ending m.longest m.long 0 0 refused code
+    (← more) ++ [s!"window\t{w}\t{h}\t{scale}"] ++ Corpus.ending m.longest m.long 0 0 refused code
   IO.FS.writeFile log ("\n".intercalate lines ++ "\n")
   return if scroll && m.given < notches then 1 else code
 

@@ -91,9 +91,22 @@ def macServices : LeanGtk.Mac.Service.Config State Msg :=
     about := some (.command .about)
     opened := some fun file => .files (.openedOutside file.path) }
 
+/-- **Whether input that waited may be merged.** While a frame is built, lean-gtk takes the pointer moves that wait as the
+last of them, which is right for scrolling, a pinch and a selection. A stroke needs every place: with the Draw tool, and
+as long as a stroke is drawn, the pointer is a cross (`Shape.lean`), and nothing else has that shape. -/
+def macMerges (shape : LeanGtk.PointerShape) : Bool := shape != .crosshair
+
+/-- The operations with input that comes one by one: lean-gtk looks for more input behind a record with a wait of 0 ms
+(`Mac.Loop.State.read`), and is told that there is none. That record then comes with the next wait. A wait for the
+first record must be longer than 0 here (`macTurn`). -/
+def macSingle : LeanGtk.Mac.Loop.Ops (Host μ ε ρ S) μ ε ρ μ :=
+  { mac with next := fun ms => if ms == 0 then return none else mac.next ms }
+
 /-- One turn of the loop, from the state that is kept. -/
 def macTurn : Unit → Host μ ε ρ (MacState σ μ ε ρ) (Sum LeanGtk.Mac.Loop.Stats Unit) := fun _ => do
-  match ← checked (← LeanGtk.Mac.Loop.perform mac (← getThe (MacState σ μ ε ρ))
+  let s ← getThe (MacState σ μ ε ρ)
+  let poll ms resume := if macMerges s.pointer.wish then s.wait mac ms resume else s.wait macSingle (max ms 1) resume
+  match ← checked (← LeanGtk.Mac.Loop.performWith poll mac s
       (some macService) (some macTransfer) (some macTree) (some macSurfaces)) with
   | .inl stats => return .inl stats
   | .inr next => set next; return .inr ()
@@ -156,7 +169,7 @@ def macHost : WindowHost := fun fonts handlers prog config =>
   return (← Host.runMac fonts handlers prog config).code
 
 /-- How the viewer runs on macOS: ⌘ in place of Ctrl, the button order of the system, the pixels of the
-trackpad, the system's panels for files and its menu bar. -/
-def macSetup : Setup := { platform := .aqua, systemFiles := true, systemMenu := true }
+trackpad, the system's panels for files and its menu bar, and no pause between the steps of a scroll. -/
+def macSetup : Setup := { platform := .aqua, systemFiles := true, systemMenu := true, pauses := false }
 
 end LeanPdf.Shell.Gui

@@ -161,7 +161,9 @@ theorem grows_label (s b a x c l k) : Grows (Look.label s b a x c l k) := by
   unfold Look.still
   exact grows_place _ _ _
 /-- `Look.control` keeps the nodes that are there. -/
-theorem grows_control (s b a k x tap f r c) : Grows (Look.control s b a k x tap f r c) := grows_place _ _ _
+theorem grows_control (s b a k x tap f r c) : Grows (Look.control s b a k x tap f r c) :=
+  grows_bind (grows_place _ _ _) fun _ =>
+    grows_ite (grows_bind (grows_place _ _ _) fun _ => grows_place _ _ _) (grows_pure _)
 /-- `Look.textButton` keeps the nodes that are there. -/
 theorem grows_button (s b a k x tap) : Grows (Look.textButton s b a k x tap) :=
   grows_bind (grows_control _ _ _ _ _ _ _ _ _) fun _ => grows_label _ _ _ _ _ _ _

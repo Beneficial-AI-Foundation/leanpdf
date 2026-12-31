@@ -24,14 +24,14 @@ private def rowFace (c : Colours) (chosen : Bool) (face : Face) (r : LeanGtk.Rec
 private def textRow (s : State) (b r at' : Box) (key text : String) (tap : Gui.Msg) (chosen : Bool)
     (colour : Rgba := s.colours.ink) (tip : String := "") : LeanGtk.View Gui.Msg := Group do
   let tip := if !tip.isEmpty then tip else if fit at'.w text == text then "" else text
-  control s b r key text (some tap) (tip := tip) (role := .listItem) fun face d _ => rowFace s.colours chosen face d
+  control s b r key text (some tap) s.colours.bar (tip := tip) (role := .listItem) fun face d _ => rowFace s.colours chosen face d
   label s b at' text colour
 
-/-- The triangle of a row that has rows inside. -/
+/-- The triangle of a row that has rows inside. `chosen`: the row is. -/
 private def triangle (s : State) (b r : Box) (indent : Int) (key : String) (isOpen : Bool)
-    (tap : Gui.Msg) : LeanGtk.View Gui.Msg := Group do
+    (tap : Gui.Msg) (chosen : Bool := false) : LeanGtk.View Gui.Msg := Group do
   let at' : Box := ⟨r.x + indent - 4, r.y, 20, r.h⟩
-  control s b at' key (if isOpen then "Close" else "Open") (some tap) fun _ _ _ => []
+  control s b at' key (if isOpen then "Close" else "Open") (some tap) (if chosen then s.colours.rowOn else s.colours.bar) fun _ _ _ => []
   iconAt s b at' (if isOpen then "open" else "closed") s.colours.dim
 
 /-- The outline. -/
@@ -48,9 +48,9 @@ def outlineView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
           (if e.action == .none then s.colours.dim else s.colours.ink)
         if p.outlineSeen[i + 1]?.any fun next => next == row + 1 && (p.outline.getD #[])[next]?.any
             (e.depth < ·.depth) then
-          triangle s b r indent s!"outline open {row}" true (.side (.outlineRow row))
+          triangle s b r indent s!"outline open {row}" true (.side (.outlineRow row)) (p.outlineAt == some row)
         else if (p.outline.getD #[])[row + 1]?.any (e.depth < ·.depth) then
-          triangle s b r indent s!"outline open {row}" false (.side (.outlineRow row))
+          triangle s b r indent s!"outline open {row}" false (.side (.outlineRow row)) (p.outlineAt == some row)
 
 /-- The layers: a box to check for each. -/
 def layersView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
@@ -93,7 +93,7 @@ def filesView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
       label s b ⟨r.x + r.w - 38 - w, r.y, w, r.h⟩ size s.colours.dim .trailing
       let save : Box := ⟨r.x + r.w - 34, r.y, 28, r.h⟩
       control s b save s!"attachment save {i}" "Save attachment as..." (some (.side (.attachmentSave i)))
-        (tip := "Save attachment as...") fun face d k =>
+        (if p.fileAt == some i then s.colours.rowOn else s.colours.bar) (tip := "Save attachment as...") fun face d k =>
           (face.fill s.colours false).toList.map fun c => .roundedRect d (.ofRat (4 * k)) (.solid c)
       iconAt s b save "save" s.colours.ink
 
@@ -110,7 +110,7 @@ def thumbsView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
       let current := s.canvas.page == page
       let marked := p.selected == some page
       control s b around s!"thumb {page}" (Links.pageText (Chrome.labelsOf s) page s.pages.size)
-          (some (.side (.thumb page))) (role := .listItem) fun face d k =>
+          (some (.side (.thumb page))) s.colours.bar (role := .listItem) fun face d k =>
         let px (n : Int) : LeanGtk.Len := .ofRat (n * k)
         let sheet : LeanGtk.Rect := ⟨d.x0 + px 6, d.y0 + px 6, d.x0 + px (6 + q.w), d.y0 + px (6 + q.h)⟩
         let one := px 1

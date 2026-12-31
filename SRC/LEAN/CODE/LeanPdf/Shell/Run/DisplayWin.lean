@@ -115,13 +115,16 @@ def word (b : ByteArray) (i : Nat) : Nat :=
   let byte (k : Nat) : Nat := ((b[i + k]?).getD 0).toNat
   byte 0 + 256 * (byte 1 + 256 * (byte 2 + 256 * byte 3))
 
+/-- The size of an event record of the shim (`lgtk_win_event`, version 2). A record of another size tells nothing here. -/
+def recordBytes : Nat := 136
+
 /-- The number of a drop, if the record of the shim tells one (tag 16). -/
 def dropOf (record : ByteArray) : Option UInt32 :=
-  if record.size == 128 && word record 0 == 16 then some (word record 4).toUInt32 else none
+  if record.size == recordBytes && word record 0 == 16 then some (word record 4).toUInt32 else none
 
 /-- The number of a dialog that is over, if the record tells one (tag 17), and whether the user chose something. -/
 def endOf (record : ByteArray) : Option (UInt32 × Bool) :=
-  if record.size == 128 && word record 0 == 17 then some ((word record 4).toUInt32, word record 16 == 1) else none
+  if record.size == recordBytes && word record 0 == 17 then some ((word record 4).toUInt32, word record 16 == 1) else none
 
 /-- The characters of a text in UTF-16, the low byte first; `none` if a half of a character or of a unit is in it. Nothing is
 repaired: a name that is not quite this one would be another file. -/

@@ -15,7 +15,7 @@ larger or smaller), next and previous are `View.nextPage` and `View.prevPage`, B
 `Links.History` (`History.back_push`).
 
 Every change ends in `settle`, which compares the pictures that the view needs with those that are there
-or asked for. At most one step of a scroll is drawn every `stepNs`.
+or asked for. At most one step of a scroll is drawn every `stepNs`, except on macOS (`Options.pauses`).
 -/
 
 namespace LeanPdf.Shell.Gui.Canvas
@@ -30,17 +30,17 @@ def paced (r : Step Part) : Step Part :=
   { r with part := { r.part with pacing := true }, cmds := .after 0 (.canvas .drawn) :: r.cmds }
 
 /-- Scrolls by device pixels; no work when nothing moves. The first step is drawn at once, further ones
-at most every `stepNs`. -/
+at most every `stepNs`, or at once too without `Options.pauses`. -/
 def scroll (s : State) (c : Part) (dx dy : Int) : Step Part :=
-  if c.pacing then .same { c with owed := (c.owed.1 + dx, c.owed.2 + dy) }
+  if c.pacing && s.opts.pauses then .same { c with owed := (c.owed.1 + dx, c.owed.2 + dy) }
   else
     let t := { c with left := (c.left + dx).toNat, top := (c.top + dy).toNat }.clamp
     if t.left == c.left && t.top == c.top then .same c
-    else paced (settle s t)
+    else if s.opts.pauses then paced (settle s t) else settle s t
 
 /-- Scrolls to a position. -/
 def scrollTo (s : State) (c : Part) (left top : Nat) : Step Part :=
-  if c.pacing then .same { c with owed := (left - c.left, top - c.top) }
+  if c.pacing && s.opts.pauses then .same { c with owed := (left - c.left, top - c.top) }
   else scroll s c (left - c.left) (top - c.top)
 
 /-- One press of an arrow key: a tenth of the view, as in the Tk viewer. -/

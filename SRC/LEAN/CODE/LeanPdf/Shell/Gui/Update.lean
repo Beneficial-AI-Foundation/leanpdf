@@ -164,9 +164,9 @@ def handle (m : Msg) (s : State) : Turn :=
       match p.action with
       | .down button =>
         let clicks := s.clicks.next button p.position
-        { state := { s with clicks }, cmds := [.after clickGap (.pauseOver clicks.serial)]
+        { state := { s with clicks, chrome := s.chrome.grab p.action }, cmds := [.after clickGap (.pauseOver clicks.serial)]
           send := tell { there with clicks := clicks.count } }
-      | .up _ => { state := s, send := tell there ++ [.canvas .released] }
+      | .up _ => { state := { s with chrome := s.chrome.grab p.action }, send := tell there ++ [.canvas .released] }
       | _ => { state := s, send := tell there }
     | _ => { state := s }
   | .held k => if k.repeat then key k none s else { state := s }

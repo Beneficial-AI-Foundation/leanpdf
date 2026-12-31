@@ -68,6 +68,8 @@ structure Seen where
   names : Nat := 0
   /-- The status line with the page and the zoom, as VoiceOver is given it ("…, 125% (fixed), …"). -/
   status : String := ""
+  /-- The middle of the toolbar's button Draw, as VoiceOver is given it, in 1/64 point. -/
+  pen : Nat × Nat := (0, 0)
   /-- Shapes of the pointer that were asked for. -/
   shapes : Array Nat := #[]
 
@@ -76,18 +78,19 @@ def word (b : ByteArray) (i : Nat) : Nat :=
   let at' (k : Nat) := ((b[i + k]?).getD 0).toNat
   at' 0 + 256 * (at' 1 + 256 * (at' 2 + 256 * at' 3))
 
-/-- A record of the shim: its first twelve numbers and the text of a key. -/
+/-- A record of the shim: its first twelve numbers and the text of a key. One about the pointer (tags 8 to 13) has the
+time in the place of the text, and says here that it has none (2). -/
 def record (tag : Nat) (code modifiers : Nat := 0) (x y dx dy : Int := 0) (precise : Nat := 0)
     (text : String := "") (again : Nat := 0) : ByteArray :=
   let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, (n / 65536).toUInt8, (n / 16777216).toUInt8]
   let signed (n : Int) : Nat := (n % 4294967296).toNat
   let head := [tag, code, modifiers, again, signed x, signed y, signed dx, signed dy, 0, precise,
-    text.utf8ByteSize, 0].flatMap low
+    if 8 ≤ tag && tag ≤ 13 then 2 else text.utf8ByteSize, 0].flatMap low
   let label := text.toUTF8.toList.take 80
   ⟨(head ++ label ++ List.replicate (80 - label.length) 0).toArray⟩
 
 #guard (record 14 (code := 8) (modifiers := 0x100000) (text := "c")).size == 128 &&
-  word (record 13 (dy := -64)) 28 == 0xffffffc0 && word (record 14 (text := "c")) 40 == 1
+  word (record 13 (dy := -64)) 28 == 0xffffffc0 && word (record 14 (text := "c")) 40 == 1 && word (record 10) 40 == 2
 
 /-- The command key's flag. -/
 def command : Nat := 0x100000
@@ -116,6 +119,9 @@ structure Step where
   the same. lean-gtk drops a choice in the menu bar when a frame has given the menus a new revision meanwhile (lean-gtk #54,
   row 30.46). Each time is told. A zoom whose picture does not come is a fault of ours, and is not played again. -/
   again : Nat := 0
+  /-- The next record comes only when the program waits for it, as from a hand. Otherwise all of them wait at once, and
+  lean-gtk may take several as one (`Mac.Merge`). -/
+  slowly : Bool := false
 
 /-- The row of the menus whose title begins like this, chosen with the mouse; nothing if there is none that can be
 used. -/
@@ -137,6 +143,15 @@ def sweep (s : Seen) : List ByteArray :=
 def wheel (points : Int) (s : Seen) : ByteArray :=
   record 13 (x := s.size.1 / 2) (y := s.size.2 / 2) (dy := -64 * points) (precise := 1)
 
+/-- A click on the toolbar's button Draw. -/
+def pen (s : Seen) : List ByteArray :=
+  enter s :: [10, 11, 12].map fun tag => record tag (x := s.pen.1) (y := s.pen.2)
+
+/-- A stroke on the page with the button down, by so many places. -/
+def stroke (places : Nat) (s : Seen) : List ByteArray :=
+  let at' (tag n : Nat) := record tag (x := s.size.1 * (90 + n) / 200) (y := s.size.2 * (40 + n % 2) / 100)
+  enter s :: at' 10 0 :: at' 11 0 :: (List.range places).map (fun n => at' 10 (n + 1)) ++ [at' 12 places]
+
 /-- Whether a transfer `op` with at least `least` bytes came since `a`. -/
 def moved (op least : Nat) (a b : Seen) : Bool :=
   (b.transfers.extract a.transfers.size b.transfers.size).any fun t => t.1 == op && t.2 ≥ least
@@ -145,7 +160,7 @@ def moved (op least : Nat) (a b : Seen) : Bool :=
 def steps : List Step := [
   { name := "a page is drawn", play := fun _ => [], done := fun _ b => b.pictures > 0 && b.frames > 1 },
   { name := "the pointer gets another shape over the text", play := fun s => record 2 :: enter s :: sweep s ++ sweep s
-    done := fun a b => b.shapes.size > a.shapes.size },
+    done := fun a b => b.shapes.size > a.shapes.size, slowly := true },
   { name := "the wheel scrolls", play := fun s => record 2 :: enter s :: List.replicate 12 (wheel 90 s)
     done := fun a b => b.frames > a.frames },
   { name := "Command + zooms and new pictures come", play := fun _ => key 24 "+" command
@@ -163,6 +178,12 @@ def steps : List Step := [
       let pinch (phase : Nat) (change : Int) := record 22 (code := phase) (x := s.size.1 / 2) (y := s.size.2 / 2) (dx := change)
       [enter s, pinch 1 0, pinch 4 (-8192), pinch 4 (-8192), pinch 8 0]
     done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
+  { name := "the button Draw takes the pen", play := pen, done := fun a b => b.frames > a.frames },
+  -- Each place of a stroke is seen: a frame for each. If places were merged there would be a few frames only.
+  { name := "a stroke that comes at once keeps its 40 places", play := stroke 40
+    done := fun a b => b.frames ≥ a.frames + 40 },
+  { name := "Command Z takes it back", play := fun _ => key 6 "z" command, done := fun a b => b.frames > a.frames },
+  { name := "the button Draw puts the pen away", play := pen, done := fun a b => b.frames > a.frames },
   { name := "About in the application menu shows ours", play := fun _ => [record 23], done := fun a b => b.frames > a.frames },
   { name := "Escape closes it", play := fun _ => key 53 "\x1b", done := fun a b => b.frames > a.frames },
   { name := "the system becomes dark, and the window too", play := fun _ => [record 18 (code := 1) (modifiers := 64)]
@@ -277,6 +298,8 @@ def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c
       match ← bell base with
       | .inl r => return some r
       | .inr said => script.modify fun s => { s with bell := some said }
+    -- A wait of 0 ms asks for more behind a record.
+    if ms == 0 && !now.queue.isEmpty && now.steps.head?.any (·.slowly) then return none
     let (played, line, next) := (← script.get).move (← IO.monoNanosNow)
     script.set next
     if let some line := line then
@@ -323,7 +346,9 @@ def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c
   | .macAccessibility revision rows => do
     let _ : Unit ← base.window (.macAccessibility revision rows)
     let status := rows.findSome? fun (_, a, b) => [a, b].find? fun t => (t.splitOn "% (").length > 1
-    see script fun s => { s with names := max s.names rows.size, status := status.getD s.status }
+    -- The place of a row is behind its first 24 bytes (`Mac/Ax.lean`, `Snapshot.prepare`).
+    let pen := (rows.find? (·.2.1 == "Draw")).map fun (b, _) => ((word b 24 + word b 32) / 2, (word b 28 + word b 36) / 2)
+    see script fun s => { s with names := max s.names rows.size, status := status.getD s.status, pen := pen.getD s.pen }
   | .macPointer shape => do
     let _ : Unit ← base.window (.macPointer shape)
     see script fun s => { s with shapes := s.shapes.push shape.toNat }
@@ -411,15 +436,62 @@ def run (dir : System.FilePath) (file : String) : IO UInt32 := do
   IO.println (if good then "smoke: passed" else s!"smoke: FAILED ({s.failed} steps failed, {left} not reached)")
   return if good then 0 else 1
 
-/-- `--scroll` and `--pages` (`WindowTimes.lean`). A notch is 90 points of a trackpad, about what one is on Linux. -/
-def times (scroll : Bool) (log : System.FilePath) (file : String) : IO UInt32 := do
+/-- **The inputs of `--feel`**: what is given first, and then the input with each number. 120 a second.
+
+The five steps of the zoom lead from the first zoom, if that is between 75 and 99 %, to 300 %; the log's line `status` says where it was.
+
+* `fit`, `scroll`, `diagonal`: two fingers on the trackpad, 120 records down and 120 up, 12 points each: at the first zoom, at
+  300 %, there along both axes.
+* `pinch`: 120 records that enlarge by 1.5 % each and 120 that go back, each way a gesture.
+* `select`: the button goes down over the text at 300 % and the pointer goes up and down over most of the window, a
+  way in half a second.
+* `selected`: all text is selected, then as `scroll`. -/
+def feel (scene : String) (s : Seen) : Option (List ByteArray × (Nat → ByteArray)) :=
+  -- The record of the flags says that the command key is up again: with it, the wheel zooms.
+  let zoom := (List.replicate 5 (key 24 "+" command)).flatten ++ [record 16 (code := 55)]
+  let (w, h) : Int × Int := (s.size.1, s.size.2)
+  let fingers (across : Bool) (n : Nat) : ByteArray :=
+    let d : Int := if n / 120 % 2 == 0 then -64 * 12 else 64 * 12
+    record 13 (x := w * 3 / 5) (y := h / 2) (dx := if across then d else 0) (dy := d) (precise := 1)
+  match scene with
+  | "fit" => some ([], fingers false)
+  | "scroll" => some (zoom, fingers false)
+  | "diagonal" => some (zoom, fingers true)
+  | "pinch" => some ([], fun n =>
+    let k := n % 120
+    record 22 (code := if k == 0 then 1 else if k == 119 then 8 else 4) (x := w * 3 / 5) (y := h / 2)
+      (dx := if k == 0 || k == 119 then 0 else if n / 120 % 2 == 0 then 983 else -968))
+  | "select" => some (zoom, fun n =>
+    let k : Int := (n % 120 : Nat)
+    let way := if k < 60 then k else 120 - k
+    record (if n == 0 then 11 else if n + 1 == WindowTimes.notches then 12 else 10)
+      (x := w * (35 + way / 2) / 100) (y := h * (15 + way * 7 / 6) / 100))
+  | "selected" => some (zoom ++ key 0 "a" command ++ [record 16 (code := 55)], fingers false)
+  | _ => none
+
+/-- `--scroll` and `--pages` (`WindowTimes.lean`), and `--feel` with a scene. A notch is 90 points of a trackpad, about what one is on Linux. -/
+def times (scroll : Bool) (log : System.FilePath) (file : String) (scene : String := "") : IO UInt32 := do
+  if scene != "" && (feel scene {}).isNone then
+    IO.eprintln "scenes: fit, scroll, diagonal, pinch, select, selected"
+    return 2
   let .ok fonts := LeanGtk.Driver.bundledFonts fun f => DisplayMac.font f.ctorIdx.toUInt8 | return 3
   let base ← DisplayMac.backend
   let points ← IO.mkRef (0, 0)
-  WindowTimes.run scroll log file base Gui.macSetup Gui.macHost fonts fun meter => fun
+  let status ← IO.mkRef ""
+  let counts ← IO.mkRef ""
+  let host : Gui.WindowHost := fun fonts handlers prog config => do
+    let s ← Gui.Host.runMac fonts handlers prog config
+    App.setRef counts s!"merged\t{s.merged}\nunchanged\t{s.unchanged}"
+    return s.code
+  WindowTimes.run scroll log file base Gui.macSetup host fonts (every := if scene == "" then WindowTimes.gap else 8333333)
+    (more := do if scene == "" then return [] else return ["status\t" ++ (← status.get), ← counts.get]) fun meter => fun
     | .macNext ms => do
       let seen : Seen := { size := ← points.get }
-      let r ← WindowTimes.next meter { enter := enter seen, wheel := fun down => wheel (if down then 90 else -90) seen, close := record 4 }
+      let played := feel scene seen
+      let inputs : WindowTimes.Inputs :=
+        { enter := enter seen, wheel := fun down => wheel (if down then 90 else -90) seen, close := record 4 }
+      let inputs := { inputs with before := (played.map (·.1)).getD [], step := played.map (·.2) }
+      let r ← WindowTimes.next meter inputs
         (ms.toNat * 1000000) fun ns => base.window (.macNext ((ns + 999999) / 1000000).toUInt64.toUInt32)
       if let some r := r then
         if word r 0 == 1 then
@@ -433,6 +505,9 @@ def times (scroll : Bool) (log : System.FilePath) (file : String) : IO UInt32 :=
       let code : UInt32 ← base.window (.macSurfaceShow slot)
       if code == 0 then WindowTimes.shown meter
       return code
+    | .macAccessibility revision rows => do
+      let _ : Unit ← base.window (.macAccessibility revision rows)
+      if let some t := rows.findSome? fun (_, a, b) => [a, b].find? fun t => (t.splitOn "% (").length > 1 then status.set t
     | c => base.window c
 
 end GuiTests.MacSmoke
@@ -453,5 +528,6 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["--scroll", log, file] => go 180 (GuiTests.MacSmoke.times true log file)
   | ["--pages", log, file] => go 900 (GuiTests.MacSmoke.times false log file)
+  | ["--feel", scene, log, file] => go 180 (GuiTests.MacSmoke.times true log file scene)
   | [dir, file] => go 180 (GuiTests.MacSmoke.run dir file)
-  | _ => IO.eprintln "usage: LeanPdfGtkSmoke OUT-DIR FILE.pdf\n       LeanPdfGtkSmoke --scroll|--pages LOG FILE.pdf"; return 2
+  | _ => IO.eprintln "usage: LeanPdfGtkSmoke OUT-DIR FILE.pdf\n       LeanPdfGtkSmoke --scroll|--pages LOG FILE.pdf\n       LeanPdfGtkSmoke --feel SCENE LOG FILE.pdf"; return 2

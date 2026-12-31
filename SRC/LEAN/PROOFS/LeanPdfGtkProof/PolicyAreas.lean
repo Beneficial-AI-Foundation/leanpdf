@@ -103,8 +103,13 @@ theorem calm_label (s b a t c l k) : CalmV (label s b a t c l k) := by
   · with_reducible exact calm_unit
   · with_reducible exact calm_still ..
 /-- `control` sends only `quiet` messages. -/
-theorem calm_control {s b a k n tap d t r c} (h : QuietO tap) : CalmV (control s b a k n tap d t r c) :=
-  calm_place (calm_emit (.mk _ h calmAll_nil))
+theorem calm_control {s b a k n tap g d t r c} (h : QuietO tap) : CalmV (control s b a k n tap g d t r c) := by
+  refine calm_bind (calm_place (calm_emit (.mk _ h calmAll_nil))) fun _ => ?_
+  split
+  · exact calm_bind (calm_place (calm_id
+      (calm_map (calm_emit (calm_box rfl (CalmV.nodes (calm_emit (.mk _ h calmAll_nil))))) fun _ => ⟨rfl, rfl⟩)))
+      fun _ => calm_place (calm_emit (calm_leaf rfl rfl))
+  · exact calm_unit
 /-- `field` sends only `quiet` messages. -/
 theorem calm_field (s b a w n v c) : CalmV (field s b a w n v c) := by
   refine calm_place (calm_id (calm_emit (calm_box rfl ?_)))
@@ -139,7 +144,7 @@ macro_rules
 theorem calm_icon {s b a k i t tap o} (h : QuietO tap) : CalmV (iconButton s b a k i t tap o) := by
   unfold iconButton LeanGtk.Group iconAt; calm_view
 /-- `textButton` sends only `quiet` messages. -/
-theorem calm_text {s b a k t tap} (h : QuietO tap) : CalmV (textButton s b a k t tap) := by
+theorem calm_text {s b a k t tap g} (h : QuietO tap) : CalmV (textButton s b a k t tap (birth s) g) := by
   unfold textButton LeanGtk.Group; calm_view
 /-- `menubarView` sends only `quiet` messages. -/
 theorem calm_menubar (s b) : CalmV (menubarView s b) := by unfold menubarView LeanGtk.Group; calm_view

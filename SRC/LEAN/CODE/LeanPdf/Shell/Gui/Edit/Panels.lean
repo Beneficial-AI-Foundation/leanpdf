@@ -151,14 +151,14 @@ def bubbleView (s : State) (kind : Bubble.Kind) (r : Bubble.Rect) : LeanGtk.View
   overCanvas c do
     body s c ⟨b.x, b.y, b.w, b.h + 2⟩ "Bubble" fun p =>
       p.box 0 2 w (h + 2) (h / 2) s.colours.shadow s.colours.shadow ++
-      p.box 0 0 w h (h / 2) s.colours.paper s.colours.bubbleEdge ++
+      [.roundedRect (p.rect 0 0 w h) (.ofRat (h / 2 * p.k)) (.solid s.colours.paper)] ++
       kind.dividers.map fun x => filled (p.rect (x - 1 / 2) 1 (x + 1 / 2) (h - 1)) s.colours.bubbleLine
     for (btn, x0, x1) in kind.layout do
       let at' : Box := ⟨b.x + x0.floor, b.y + Bubble.pad.floor, (x1 - x0).floor, Bubble.btnH.floor⟩
       let tap : Gui.Msg := match btn.cmd? with
         | some cmd => .command cmd none
         | none => .edit .picker
-      control s c at' s!"bubble {btn.name}" btn.tip (some tap) (tip := if btn == .color && (pickerAt s (some (kind, r))).isSome then "" else btn.tip) fun face r k =>
+      control s c at' s!"bubble {btn.name}" btn.tip (some tap) s.colours.paper (round := true) (tip := if btn == .color && (pickerAt s (some (kind, r))).isSome then "" else btn.tip) fun face r k =>
         let p := Pen.of r k
         ((face.fill s.colours false).toList.map fun c => .roundedRect r (.ofRat (Bubble.btnH / 2 * k)) (.solid c)) ++
         if btn == .color then
@@ -168,6 +168,9 @@ def bubbleView (s : State) (kind : Bubble.Kind) (r : Bubble.Rect) : LeanGtk.View
         else []
       if btn != .color then
         iconAt s c at' (match btn with | .highlight => "highlight" | .comment => "comment" | _ => "trash") s.colours.bubbleInk
+    -- The outline lies over the corners of the first and the last button.
+    picture c ⟨b.x, b.y, b.w, b.h⟩ fun px k =>
+      [.border (px ⟨b.x, b.y, w.floor, h.floor⟩) (.ofRat (h / 2 * k)) (.ofRat k) (.solid s.colours.bubbleEdge)]
 
 /-- The colour picker of the bubble. -/
 def pickerView (s : State) (r : Bubble.Rect) : LeanGtk.View Gui.Msg :=
@@ -175,13 +178,14 @@ def pickerView (s : State) (r : Bubble.Rect) : LeanGtk.View Gui.Msg :=
   let b := windowBox s r
   let colour := (selectedMark s.edit).map (·.color) |>.getD s.edit.colour
   overCanvas c do
-    body s c b "Picker" fun p => p.box 0 0 b.w b.h 6 s.colours.paper s.colours.bubbleEdge
+    body s c b "Picker" fun p => [.roundedRect (p.rect 0 0 b.w b.h) (.ofRat (6 * p.k)) (.solid s.colours.paper)]
     for (col, x, y) in Bubble.pickerSwatches r do
       let step := (Bubble.swatch + Bubble.pickerGap).floor
-      let at' : Box := ⟨b.x, b.y + (y - r.y0).floor - step / 2, b.w, step⟩
-      control s c at' s!"picker {col.name}" col.name (some (.edit (.highlight (some col)))) (tip := col.name)
+      let at' : Box := ⟨b.x + 1, b.y + (y - r.y0).floor - step / 2, b.w - 2, step⟩
+      control s c at' s!"picker {col.name}" col.name (some (.edit (.highlight (some col)))) s.colours.paper (round := true) (tip := col.name)
         (checked := some (col == colour)) fun _ q k =>
-          (Pen.of q k).swatch s.colours (x - r.x0) (step / 2) Bubble.swatch col.rgb (col == colour)
+          (Pen.of q k).swatch s.colours (x - r.x0 - 1) (step / 2) Bubble.swatch col.rgb (col == colour)
+    picture c b fun px k => [.border (px b) (.ofRat (6 * k)) (.ofRat k) (.solid s.colours.bubbleEdge)]
 
 /-! ### The pop-overs of the tools -/
 

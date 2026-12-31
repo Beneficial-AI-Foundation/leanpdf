@@ -107,6 +107,13 @@ def anchorCase : Test Unit := onPages 5 fun d => do
   d.key .home; d.calm
   let c ← d.canvas
   let bar := c.x + c.w + 7
+  -- The thumb's sides are straight and its ends are round.
+  let (_, thumb) := (← d.state).canvas.barRects .y ⟨c.x, c.y, c.x + c.w, c.y + c.h⟩
+  let rgb (k : LeanGtk.Rgba) := (k.r.toNat, k.g.toNat, k.b.toNat)
+  for x in [thumb.x0, thumb.x1 - 1] do
+    same "the side of the thumb" (← d.pixel x ((thumb.y0 + thumb.y1) / 2)) (rgb Colours.light.thumb)
+    for y in [thumb.y0, thumb.y1 - 1] do
+      same "beside the thumb's round end" (← d.pixel x y) (rgb Colours.light.trough)
   d.drag bar (c.y + 10) bar (c.y + c.h + 40)
   let s ← d.state
   same "the thumb dragged to the end" s.canvas.top (s.canvas.region.2 - s.canvas.port.2)
@@ -158,7 +165,7 @@ def modesCase : Test Unit := do
     d.seesBoth 0 1
 
 /-- The wheel: notches, over the edges of pages, sideways, with Control. -/
-def wheelCase : Test Unit := onPages 4 fun d => do
+def wheelCase (pauses : Bool := true) : Test Unit := onPages 4 (opts := { pauses }) fun d => do
   let (x, y) ← d.middle
   d.key (.character '0'); d.calm
   let h := (← d.state).canvas.port.2
@@ -366,6 +373,8 @@ def viewCases : List Case := [
   { name := "gui.view.modes", what := "both scroll modes with all spreads, right to left", run := modesCase },
   { name := "gui.view.wheel", what := "notches, over the edge of a page, sideways, zoom about the pointer"
     run := wheelCase },
+  { name := "gui.view.wheel-direct", what := "the same without the pause between the steps, as on macOS"
+    run := wheelCase (pauses := false) },
   { name := "gui.view.mode-menu", what := "the view-mode box and the View menu follow each other", run := modeMenuCase },
   { name := "gui.view.side-area", what := "the pages fit the area beside the side bar; its scrollbar", run := sideAreaCase },
   { name := "gui.view.scale", what := "two device pixels for each logical one", run := scaleCase },

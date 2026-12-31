@@ -194,23 +194,69 @@ def jobs : LeanGtk.Backend.Jobs.Ops (Host μ ε ρ S) μ ε ρ μ where
 abbrev Reg (μ ρ : Type) := LeanGtk.Driver.XHost.Registry μ ρ μ
 
 open LeanGtk.Driver in
+/-- Writes the request that makes the window the owner of the clipboard. lean-gtk may refuse it at its first byte, for
+the time that the clock shows right before the write. Nothing is sent then. The rest of a request that has begun is
+sent without a question. -/
+def claim (d : DisplayId) (data : ByteArray) (offset : Nat) (permit : Nat → Bool) :
+    Host μ ε ρ S (Posix.ClaimReport data offset permit) := do
+  let send : Host μ ε ρ S {n : Nat // offset + n ≤ data.size} := do
+    let n ← ask (.write d data offset)
+    if fits : offset + n ≤ data.size then return ⟨n, fits⟩
+    else throw (.userError "a display write passed its end")
+  if start : offset = 0 then
+    let t ← ask .mono
+    if allowed : permit t = true then
+      let n ← send
+      return .sent ⟨n.val, some t, n.property, start, allowed⟩
+    else return .refused t start (Bool.eq_false_iff.mpr allowed)
+  else
+    let n ← send
+    return .sent ⟨n.val, none, n.property, Nat.pos_of_ne_zero start⟩
+
+/-- What `claim` does for 4 bytes from `offset` on, if the clock shows 7 and the display takes `taken` bytes: whether it
+wrote, and the count, or `none` for a refusal or an error. -/
+private def claimed (offset taken : Nat) (allowed : Bool) : Bool × Option Nat :=
+  let rec go {α : Type} (wrote : Bool) : Nat → Tree Unit Unit Unit α → Bool × Option α
+    | 0, _ => (wrote, none)
+    | _, .pure a => (wrote, some a)
+    | n + 1, .ask .mono k => go wrote n (k (.ok 7))
+    | n + 1, .ask (.write ..) k => go true n (k (.ok taken))
+    | _, .ask .. => (wrote, none)
+  let run := go false 9 ((claim (S := Unit) ⟨1⟩ ⟨#[1, 2, 3, 4]⟩ offset fun t => t == 7 && allowed).run.run ())
+  (run.1, match run.2 with
+    | some (.ok (.sent r), _) => some r.count
+    | _ => none)
+
+-- Allowed, refused, going on without a question, and a count beyond the end.
+#guard claimed 0 3 true == (true, some 3) && claimed 0 3 false == (false, none) &&
+  claimed 3 1 false == (true, some 1) && claimed 3 2 true == (true, none)
+
+-- lean-gtk plans to read a cookie with the environment that `x11` gives.
+#guard match LeanGtk.X11.Native.request .ordinary ":7" none { home := some "" } with
+  | .ok r => r.plan.authority.map (·.number) == some 7 && r.plan.connect.number == 7
+  | .error _ => false
+
+open LeanGtk.Driver in
 /-- lean-gtk's X11 operations on ours. There is no second connection (no desktop bus, no input
 method). The cookie of the display comes from the user's X authority file, which the interpreter finds; a path of
-lean-gtk's own configuration is not used. -/
+lean-gtk's own configuration is not used. lean-gtk asks for a cookie only if it has the name of a file, so
+`authorityEnvironment` gives it one. That name is never opened: of the plan, `credentials` uses only the number. -/
 def x11 (fonts : LayoutFonts .default) :
     XHost.Ops (Host μ ε ρ (Reg μ ρ)) DisplayId μ ε ρ μ where
   checked := checked
   attempt x := tryCatch (Except.ok <$> x) fun e => return .error (.protocol "display" (toString e))
   defaultDisplay := return (← ask .defaultDisplay).getD ""
-  credentials n _ := return (fun a => (a.name, a.data)) (← ask (.authority n))
+  authorityEnvironment := some (pure { home := some "" })
+  credentials file := return (fun a => (a.name, a.data)) (← ask (.authority file.number))
   startupFonts _ := return fonts
-  display n use := do
-    let d ← ask (.connect n)
+  display to use := do
+    let d ← ask (.connect to.number.toNat)
     tryFinally (use d) (ask (.close d))
   clock := ask .mono
   entropy := ask (.random 16)
   read d n := ask (.read d n)
   write d b o := ask (.write d b o)
+  claimReport := claim
   checkedWrite _ _ _ _ := throw (.userError "no second connection")
   poll d w ms := return ready (← ask (.wait d w (ms.map (· * 1000000))))
   pair _ _ _ _ _ := throw (.userError "no second connection")

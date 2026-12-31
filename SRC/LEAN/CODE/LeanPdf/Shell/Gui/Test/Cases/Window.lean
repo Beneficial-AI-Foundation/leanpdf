@@ -303,6 +303,20 @@ def toolbarCase : Test Unit := do
         same s!"{b.tip} is off" (digest (← d.state) (← d.ended.get)) before
     d.press "Toggle sidebar (F9)"
     check "the side bar's button" (← d.state).side.shown
+    -- A click counts however long the button is held, and wherever the pointer goes before the release over the button.
+    let side ← need "the side bar's button" (← d.control? "Toggle sidebar (F9)")
+    d.move side.1 side.2; d.down side.1 side.2; d.elapse 600; d.up side.1 side.2
+    check "a long press" !(← d.state).side.shown
+    d.down side.1 side.2; d.move (side.1 + 40) side.2; d.move (side.1 + 2) side.2; d.up (side.1 + 2) side.2
+    check "away and back" (← d.state).side.shown
+    d.down side.1 side.2; d.move (side.1 + 40) (side.2 + 200); d.up (side.1 + 40) (side.2 + 200)
+    check "a release elsewhere is no click" (← d.state).side.shown
+    -- The pointer comes and presses before the window shows another picture: the press is on what was there.
+    let some (owner, _) := (← d.machine.get).window | stop "no window"
+    let point (action : LeanGtk.PointerAction) (x y : Int) :=
+      d.send (.native owner (.pointer { action, position := Drive.at' x y }))
+    point .move side.1 side.2; point (.down 1) side.1 side.2; point (.up 1) side.1 side.2; d.settle
+    check "a press that comes with the pointer" !(← d.state).side.shown
   -- What has no room is in the » menu.
   onPages 6 (opts := { size := (420, 600) }) fun d => do
     let left := Chrome.leftOut (← d.state)

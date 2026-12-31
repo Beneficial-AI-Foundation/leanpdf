@@ -42,7 +42,7 @@ def underlineOf (r : Box) (x : Int) (title : String) (i : Nat) : Option Box := d
 /-- The headings of the menus. A tap opens the menu; while one is open the pointer opens the next. -/
 def menubarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
   for (i, m, r) in headings s do
-    control s b r s!"menu {i}" m.label (some (.chrome (.popup (.menu i)))) (role := .menuItem) fun face d k =>
+    control s b r s!"menu {i}" m.label (some (.chrome (.popup (.menu i)))) s.colours.bar (role := .menuItem) fun face d k =>
       ((face.fill s.colours (s.chrome.popup == some (.menu i))).toList.map fun c =>
         DisplayList.roundedRect d (.ofRat (4 * k)) (.solid c))
     label s b r m.label s.colours.text .center
@@ -72,7 +72,7 @@ def pageText (s : State) : String := Toolbar.entryText (labelsOf s) s.canvas.pag
 def choiceBox (s : State) (b r : Box) (key name : String) (popup : Popup)
     (icon : Option String := none) : LeanGtk.View Gui.Msg := Group do
   let tap : Option Gui.Msg := if s.pages.isEmpty then none else some (.chrome (.popup popup))
-  control s b r key name tap (tip := name) fun face d k =>
+  control s b r key name tap s.colours.bar (tip := name) fun face d k =>
     [.roundedRect d (.ofRat (4 * k)) (.solid ((face.fill s.colours (s.chrome.popup == some popup)).getD s.colours.paper)),
      .border d (.ofRat (4 * k)) (.ofRat k) (.solid s.colours.sep)]
   let colour := if tap.isSome then s.colours.ink else s.colours.inkOff
@@ -109,17 +109,17 @@ def gotoView (s : State) (b r : Box) : LeanGtk.View Gui.Msg := Group do
   let (l, f, go, close) := gotoBoxes r
   label s b l "Go to page (number or label):"
   field s b f .goto "Go to page" (s.chrome.gotoText.getD "") fun t => .chrome (.goto (.edit t))
-  textButton s b go "goto go" "Go" (some (.chrome (.goto .commit)))
-  textButton s b close "goto close" "Close" (some (.chrome (.goto .revert)))
+  textButton s b go "goto go" "Go" (some (.chrome (.goto .commit))) (ground := s.colours.bar)
+  textButton s b close "goto close" "Close" (some (.chrome (.goto .revert))) (ground := s.colours.bar)
 
 /-- The find bar. What it finds is the overlay's part (task 30.12). -/
 def findView (s : State) (b r : Box) : LeanGtk.View Gui.Msg := Group do
   let (l, f, prev, next, close, note) := findBoxes r
   label s b l "Find:"
   field s b f .find "Find" s.overlay.findText fun t => .overlay (.find (.edit t))
-  textButton s b prev "find prev" "Previous" (some (.overlay (.find .prev)))
-  textButton s b next "find next" "Next" (some (.overlay (.find .next)))
-  textButton s b close "find close" "Close" (some (.overlay (.find .stop)))
+  textButton s b prev "find prev" "Previous" (some (.overlay (.find .prev))) (ground := s.colours.bar)
+  textButton s b next "find next" "Next" (some (.overlay (.find .next))) (ground := s.colours.bar)
+  textButton s b close "find close" "Close" (some (.overlay (.find .stop))) (ground := s.colours.bar)
   label s b note (oneLine s.overlay.findNote) s.colours.dim
 
 /-- **The bars** `bands` as one area. -/
@@ -162,7 +162,7 @@ def menuView (s : State) (p : Popup) : Option (LeanGtk.View Gui.Msg) := do
       if !r.sep then
         let lit := s.chrome.row == some i
         control s all q s!"row {i}" r.title (if r.live then some (.chrome (.choose i)) else none)
-            (role := .menuItem) (checked := if r.checked then some true else none) fun face d _ =>
+            s.colours.paper (role := .menuItem) (checked := if r.checked then some true else none) fun face d _ =>
           if lit || face == .hover || face == .press then [filled d s.colours.hover] else []
         let colour := if r.live then s.colours.text else s.colours.inkOff
         if r.checked then iconAt s all { q with w := 32 } "check" colour

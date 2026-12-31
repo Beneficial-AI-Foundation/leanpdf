@@ -70,7 +70,7 @@ def word (b : ByteArray) (i : Nat) : Nat :=
   let at' (k : Nat) := ((b[i + k]?).getD 0).toNat
   at' 0 + 256 * (at' 1 + 256 * (at' 2 + 256 * at' 3))
 
-/-- A record of the shim: its first twelve numbers and the text of a key, characters of one unit each. -/
+/-- A record of the shim: its first twelve numbers, the text of a key, characters of one unit each, and no time. -/
 def record (tag : Nat) (code modifiers : Nat := 0) (x y dy : Int := 0) (dpi lines virtual : Nat := 0)
     (text : List Nat := []) : ByteArray :=
   let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, (n / 65536).toUInt8, (n / 16777216).toUInt8]
@@ -78,9 +78,9 @@ def record (tag : Nat) (code modifiers : Nat := 0) (x y dy : Int := 0) (dpi line
   let head := [tag, code, modifiers, 0, signed x, signed y, 0, signed dy, dpi, lines, virtual,
     2 * text.length].flatMap low
   let label := (text.flatMap fun u => [u.toUInt8, (u / 256).toUInt8]).take 80
-  ⟨(head ++ label ++ List.replicate (80 - label.length) 0).toArray⟩
+  ⟨(head ++ label ++ List.replicate (88 - label.length) 0).toArray⟩
 
-#guard (record 14 (code := 0x2E) (modifiers := 4) (virtual := 0x43) (text := [3])).size == 128 &&
+#guard (record 14 (code := 0x2E) (modifiers := 4) (virtual := 0x43) (text := [3])).size == 136 &&
   word (record 13 (dy := -120)) 28 == 0xffffff88 && word (record 14 (text := [0x63])) 44 == 2 &&
   word (record 14 (text := [0x63])) 48 == 0x63
 
